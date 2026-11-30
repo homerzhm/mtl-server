@@ -1,8 +1,6 @@
 {
   "version": 1,
   "components": [
-    "schema",
-    "connector",
     "functions"
   ],
   "migrations": [
@@ -143,6 +141,5 @@
     "functions-unit",
     "emulators"
   ],
-  "databaseContract": "release/database-contract.json",
-  "schemaMaintenance": "017-automatic-roast-schema"
+  "databaseContract": "release/database-contract.json"
 }
