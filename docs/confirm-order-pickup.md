@@ -11,6 +11,7 @@ any receipt, the audit event, and request idempotency commit together. Existing
 Use the managed release to apply `migrations/confirm-order-pickup.sql` and grant
 `EXECUTE` on `public.apply_native_order_pickup(uuid,integer,uuid,integer)` to the
 configured Orders runtime before deploying Functions. The transaction context
-table is private. Validate the new callable in development before releasing an
-iOS build that uses it, then promote the verified backend before rolling out that
-iOS build in production.
+table is private. Migration 021 grants read access to the two trigger owners when
+they differ from the role that created the context table. Validate the callable in
+development before releasing an iOS build that uses it, then promote the verified
+backend before rolling out that iOS build in production.

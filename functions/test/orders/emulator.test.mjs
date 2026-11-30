@@ -31,10 +31,23 @@ before(async()=>{
   const result=await r.json();assert.equal(!result.errors?.length,true,JSON.stringify(result));
   for(const migration of ['order-integrity.sql','order-paid-status.sql','order-capacity-booking.sql','order-actions.sql','payment-edits.sql','order-edits.sql','special-day-capacity.sql','mark-paid-with-balance.sql','historical-order-import.sql','automatic-roast-booking.sql','order-edit-price-override.sql'])await pool.query(await readFile(new URL(`../../../migrations/${migration}`,import.meta.url),'utf8'));
   await pool.query(await readFile(new URL('../../../migrations/mark-paid-with-balance.sql',import.meta.url),'utf8')); // Repeatable upgrade.
+  // Existing trigger owners can differ from the operator creating the pickup context.
+  await pool.query(`CREATE ROLE pickup_guard_owner;
+    GRANT USAGE ON SCHEMA public TO pickup_guard_owner;
+    GRANT SELECT ON public.customer_order TO pickup_guard_owner;
+    GRANT UPDATE(revision) ON public.customer_order TO pickup_guard_owner;
+    ALTER FUNCTION public.guard_native_order_status() OWNER TO pickup_guard_owner;
+    ALTER FUNCTION public.guard_native_payment() OWNER TO pickup_guard_owner`);
   const pickupMigration = await readFile(new URL('../../../migrations/confirm-order-pickup.sql',import.meta.url),'utf8');
   await pool.query(pickupMigration);
   await pool.query(pickupMigration);
   assert.equal((await pool.query(await readFile(new URL('../../../migrations/verify-confirm-order-pickup.sql',import.meta.url),'utf8'))).rows[0].ok,true);
+  const verifyGuardContext = await readFile(new URL('../../../migrations/verify-order-pickup-guard-context.sql',import.meta.url),'utf8');
+  assert.equal((await pool.query(verifyGuardContext)).rows[0].ok,false);
+  const grantGuardContext = await readFile(new URL('../../../migrations/grant-order-pickup-guard-context.sql',import.meta.url),'utf8');
+  await pool.query(grantGuardContext);
+  await pool.query(grantGuardContext);
+  assert.equal((await pool.query(verifyGuardContext)).rows[0].ok,true);
   assert.equal((await pool.query(await readFile(new URL('../../../migrations/verify-mark-paid-with-balance.sql',import.meta.url),'utf8'))).rows[0].ok,true);
   assert.equal((await pool.query('SELECT count(*)::int n FROM capacity_group')).rows[0].n,0);
   // Test fixtures use the admin API; production migrations create no groups.

@@ -132,6 +132,12 @@
       "file": "migrations/confirm-order-pickup.sql",
       "mode": "transaction",
       "verify": "migrations/verify-confirm-order-pickup.sql"
+    },
+    {
+      "id": "021-grant-order-pickup-guard-context",
+      "file": "migrations/grant-order-pickup-guard-context.sql",
+      "mode": "transaction",
+      "verify": "migrations/verify-order-pickup-guard-context.sql"
     }
   ],
   "checks": [
