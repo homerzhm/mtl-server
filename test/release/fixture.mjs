@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {Client} from '../../scripts/release/database.mjs';
+import {Client,transactionBody} from '../../scripts/release/database.mjs';
 import {root,json} from '../../scripts/release/config.mjs';
 import {policies} from '../../scripts/release/permissions.mjs';
 export async function fixture() {
@@ -13,7 +13,8 @@ export async function fixture() {
   const client=new Client({connectionString:process.env.MTL_RELEASE_TEST_DATABASE_URL});await client.connect();
   const manifest=await json(join(root,'release/manifest.json'));
   for(const migration of manifest.migrations.filter(x=>x.mode==='transaction')) {
-    await client.query(await readFile(join(root,migration.file),'utf8'));
+    const sql = await readFile(join(root,migration.file),'utf8');
+    await client.query(`BEGIN;${transactionBody(sql)}COMMIT;`);
   }
   return client;
 }
