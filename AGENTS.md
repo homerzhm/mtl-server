@@ -220,8 +220,13 @@ This directory maintains Firebase SQL Connect (`restaurant`), backed by Cloud SQ
 - Cash is Confirmed-only; exact positive Int32 cents may exceed the balance.
   Confirmed orders can be marked Paid at any balance. The action keeps an agreed
   final total or finalizes subtotal less discount without creating a receipt.
-  Paid locks new payments. Pickup requires Paid, and the balance stays visible.
-  Existing databases receive the updated guard in `migrations/mark-paid-with-balance.sql`.
+  Paid locks ordinary payment entry. Existing databases receive that guard in
+  `migrations/mark-paid-with-balance.sql`.
+- `CONFIRM_PICKUP` completes Confirmed and Paid orders atomically with the reviewed
+  exact cash balance, or zero for full payment or credit. The native pickup routine
+  rechecks the ledger under the parent lock. The audit event links the optional
+  receipt. Keep the original `PICKUP` action compatible with older builds and journals.
+  Apply `migrations/confirm-order-pickup.sql` and grant EXECUTE only to the Orders runtime.
 - Apply additive OrderActionRequest schema and `migrations/order-actions.sql`
   before the new callable. Managed native orders reject legacy payment/status
   bypasses; retain legacy rows' connector behavior and existing admin corrections.

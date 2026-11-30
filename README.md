@@ -429,3 +429,6 @@ for the additive table, repeatable migration, restricted runtime grants and
 explicit deployment sequence. Deployed to dev on 2026-11-09 after eight unit tests,
 75 emulator/integration tests and standalone schema validation passed. Release
 verification used no live payment or lifecycle writes.
+
+See [Confirm pickup with the reviewed cash balance](docs/confirm-order-pickup.md)
+for the new atomic cash settlement and completion action.

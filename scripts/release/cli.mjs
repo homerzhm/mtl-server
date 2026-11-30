@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {root, options, target, loadManifest, readParameters, firebaseConfig, firebaseArgs, assertExports, functions as functionNames, slipFunctions} from './config.mjs';
 import {connect, withLock, assertEnvironment, assertPrivateLedger, applyMigrations, migrationState, migrationChecksum, startRelease, saveStage, markState, releaseRow, assertPromotable, assertEmpty, inventory, verifyContract} from './database.mjs';
-import {verifyPermissions} from './permissions.mjs';
+import {grantOrderPickup,verifyPermissions} from './permissions.mjs';
 import {verifyCloud} from './cloud.mjs';
 
 export async function run(executable,args,{capture=false,env=process.env}={}) {
@@ -156,6 +156,7 @@ export async function main(args=process.argv.slice(2)) {
         const context={target:t,config,parameters,firebase:(cmd,args)=>firebase(t,config,cmd,args)};
         if(await cleanCommit()!==commit) throw new Error('Checkout changed before migrations');
         await applyMigrations(client,m,commit,context);
+        await grantOrderPickup(client,parameters.ORDERS_SQL_USER);
         await databaseChecks(client,m,parameters);
         for(const name of ['connector','functions'].filter(c=>m.components.includes(c))) {
           await componentStage({client,commit,manifest:m,name,

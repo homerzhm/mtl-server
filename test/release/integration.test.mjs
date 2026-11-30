@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {fixture,grantFixtures,parameters} from './fixture.mjs';
 import {root,loadManifest,digest} from '../../scripts/release/config.mjs';
 import {Client,withLock,verifyContract,assertPrivateLedger,assertEmpty,migrationState,applyMigrations,migrationChecksum,startRelease,releaseRow,markState,assertPromotable} from '../../scripts/release/database.mjs';
-import {verifyPermissions} from '../../scripts/release/permissions.mjs';
+import {grantOrderPickup,verifyPermissions} from '../../scripts/release/permissions.mjs';
 import {componentStage} from '../../scripts/release/cli.mjs';
 import {up as deploySpecialDaySchema} from '../../migrations/deploy-special-day-schema.mjs';
 import {up as deployReportSchema} from '../../migrations/deploy-report-schema.mjs';
@@ -208,6 +208,25 @@ test('native protection tampering and inherited private grants are detected',asy
   await rollback(async()=>{
     await client.query('GRANT EXECUTE ON FUNCTION apply_native_order_edit(uuid,integer,jsonb,jsonb,jsonb) TO firebasereader_release');
     await assert.rejects(verifyPermissions(client,parameters),/Private order edit/);
+  });
+});
+test('pickup grant is confined to the Orders runtime and context stays private',async()=>{
+  await rollback(async()=>{
+    await client.query('REVOKE EXECUTE ON FUNCTION public.apply_native_order_pickup(uuid,integer,uuid,integer) FROM release_orders');
+    await assert.rejects(verifyPermissions(client,parameters),/ORDERS unexpected EXECUTE/);
+    await grantOrderPickup(client,parameters.ORDERS_SQL_USER);
+    await grantOrderPickup(client,parameters.ORDERS_SQL_USER);
+    await verifyPermissions(client,parameters);
+    await client.query('GRANT INSERT(receipt_id) ON public.native_order_pickup_context TO release_orders');
+    await assert.rejects(verifyPermissions(client,parameters),/Private order pickup context/);
+  });
+  await rollback(async()=>{
+    await client.query('GRANT EXECUTE ON FUNCTION public.apply_native_order_pickup(uuid,integer,uuid,integer) TO firebasewriter_release');
+    await assert.rejects(verifyPermissions(client,parameters),/Private order pickup access/);
+  });
+  await rollback(async()=>{
+    await client.query('SET LOCAL ROLE release_orders');
+    await assert.rejects(client.query('SELECT * FROM public.native_order_pickup_context'),{code:'42501'});
   });
 });
 test('cloud UUID defaults require the genuine uuid-ossp generator',async()=>{

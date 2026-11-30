@@ -128,6 +128,12 @@
       "file": "migrations/order-edit-price-override.sql",
       "mode": "transaction",
       "verify": "migrations/verify-order-edit-price-override.sql"
+    },
+    {
+      "id": "020-confirm-order-pickup",
+      "file": "migrations/confirm-order-pickup.sql",
+      "mode": "transaction",
+      "verify": "migrations/verify-confirm-order-pickup.sql"
     }
   ],
   "checks": [

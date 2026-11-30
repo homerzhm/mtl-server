@@ -361,6 +361,38 @@
       "column_default": null
     },
     {
+      "table_name": "native_order_pickup_context",
+      "column_name": "backend_pid",
+      "data_type": "integer",
+      "udt_name": "int4",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "native_order_pickup_context",
+      "column_name": "transaction_id",
+      "data_type": "bigint",
+      "udt_name": "int8",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "native_order_pickup_context",
+      "column_name": "order_id",
+      "data_type": "uuid",
+      "udt_name": "uuid",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "native_order_pickup_context",
+      "column_name": "receipt_id",
+      "data_type": "uuid",
+      "udt_name": "uuid",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
       "table_name": "order_action_request",
       "column_name": "id",
       "data_type": "uuid",
@@ -1649,6 +1681,41 @@
       "convalidated": true
     },
     {
+      "table_name": "native_order_pickup_context",
+      "name": "native_order_pickup_context_backend_pid_not_null",
+      "contype": "n",
+      "definition": "NOT NULL backend_pid",
+      "convalidated": true
+    },
+    {
+      "table_name": "native_order_pickup_context",
+      "name": "native_order_pickup_context_order_id_not_null",
+      "contype": "n",
+      "definition": "NOT NULL order_id",
+      "convalidated": true
+    },
+    {
+      "table_name": "native_order_pickup_context",
+      "name": "native_order_pickup_context_pkey",
+      "contype": "p",
+      "definition": "PRIMARY KEY (backend_pid, transaction_id, order_id)",
+      "convalidated": true
+    },
+    {
+      "table_name": "native_order_pickup_context",
+      "name": "native_order_pickup_context_receipt_id_not_null",
+      "contype": "n",
+      "definition": "NOT NULL receipt_id",
+      "convalidated": true
+    },
+    {
+      "table_name": "native_order_pickup_context",
+      "name": "native_order_pickup_context_transaction_id_not_null",
+      "contype": "n",
+      "definition": "NOT NULL transaction_id",
+      "convalidated": true
+    },
+    {
       "table_name": "order_action_request",
       "name": "order_action_request_actor_uid_not_null",
       "contype": "n",
@@ -2682,6 +2749,11 @@
       "definition": "CREATE UNIQUE INDEX native_order_edit_context_pkey ON public.native_order_edit_context USING btree (backend_pid, transaction_id, order_id)"
     },
     {
+      "table_name": "native_order_pickup_context",
+      "name": "native_order_pickup_context_pkey",
+      "definition": "CREATE UNIQUE INDEX native_order_pickup_context_pkey ON public.native_order_pickup_context USING btree (backend_pid, transaction_id, order_id)"
+    },
+    {
       "table_name": "order_action_request",
       "name": "order_action_request_pkey",
       "definition": "CREATE UNIQUE INDEX order_action_request_pkey ON public.order_action_request USING btree (id)"
@@ -3066,6 +3138,15 @@
       "definition": "CREATE OR REPLACE FUNCTION public.apply_native_order_edit(target uuid, expected_revision integer, header jsonb, lines jsonb, allocations jsonb)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\nDECLARE parent public.customer_order; line jsonb; allocation jsonb; total bigint; override_cents integer;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended('booking-capacity',0));\n  SELECT * INTO parent FROM public.customer_order WHERE id=target FOR UPDATE;\n  IF parent.id IS NULL OR parent.revision<>expected_revision THEN RAISE EXCEPTION 'ORDER_CONFLICT'; END IF;\n  IF parent.status NOT IN ('CONFIRMED','PAID') THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;\n  SELECT sum((v->>'quantity')::bigint*(v->>'unit_price_cents')::bigint) INTO total FROM jsonb_array_elements(lines) v;\n  IF jsonb_array_length(lines)=0 OR total IS DISTINCT FROM (header->>'subtotal_cents')::bigint\n    OR total<parent.discount_cents OR total>2147483647 THEN RAISE EXCEPTION 'ORDER_EDIT_INVALID'; END IF;\n  IF header->>'roast_block_needed_reason' IS NULL AND EXISTS(SELECT 1 FROM (\n    SELECT v->>'capacity_group_id' id,sum((v->>'quantity')::bigint) n FROM jsonb_array_elements(lines) v\n      WHERE v->>'capacity_group_id' IS NOT NULL GROUP BY 1) i\n    FULL JOIN (SELECT v->>'groupId' id,sum((v->>'quantity')::bigint) n FROM jsonb_array_elements(allocations) v GROUP BY 1) a USING(id)\n    WHERE i.n IS DISTINCT FROM a.n) THEN RAISE EXCEPTION 'GROUP_ALLOCATION_INVALID'; END IF;\n  override_cents:=CASE WHEN header ? 'price_override_cents' THEN (header->>'price_override_cents')::integer\n    ELSE parent.price_override_cents END;\n  INSERT INTO public.native_order_edit_context VALUES(pg_backend_pid(),txid_current(),target);\n  UPDATE public.customer_order SET revision=revision+1,updated_at=now(),\n    scheduled_for=(header->>'scheduled_for')::timestamptz,client_id=(header->>'client_id')::uuid,\n    contact_phone_number=header->>'contact_phone_number',notes=header->>'notes',\n    subtotal_cents=(header->>'subtotal_cents')::integer,item_count=jsonb_array_length(lines),\n    roast_block_needed_reason=header->>'roast_block_needed_reason',\n    price_override_cents=override_cents,\n    final_total_cents=COALESCE(override_cents,(header->>'final_total_cents')::integer),status=header->>'status',booking_managed=true WHERE id=target;\n  DELETE FROM public.order_capacity_allocation WHERE order_id=target;\n  DELETE FROM public.order_item WHERE order_id=target AND id NOT IN (SELECT (v->>'id')::uuid FROM jsonb_array_elements(lines) v);\n  FOR line IN SELECT * FROM jsonb_array_elements(lines) LOOP\n    IF EXISTS(SELECT 1 FROM public.order_item WHERE id=(line->>'id')::uuid AND order_id=target) THEN\n      UPDATE public.order_item SET quantity=(line->>'quantity')::integer WHERE id=(line->>'id')::uuid AND order_id=target;\n    ELSE\n      INSERT INTO public.order_item(id,order_id,product_id,product_name,catalog_unit_price_cents,unit_price_cents,quantity,\n        capacity_group_id,capacity_group_name_snapshot,notes,created_at)\n        VALUES((line->>'id')::uuid,target,(line->>'product_id')::uuid,line->>'product_name',\n          (line->>'catalog_unit_price_cents')::integer,(line->>'unit_price_cents')::integer,(line->>'quantity')::integer,\n          (line->>'capacity_group_id')::uuid,line->>'capacity_group_name_snapshot',line->>'notes',now());\n    END IF;\n  END LOOP;\n  FOR allocation IN SELECT * FROM jsonb_array_elements(allocations) LOOP\n    INSERT INTO public.order_capacity_allocation(id,order_id,pickup_day,group_id,block_minute,quantity)\n      VALUES(gen_random_uuid(),target,((header->>'scheduled_for')::timestamptz AT TIME ZONE 'America/Toronto')::date,\n        (allocation->>'groupId')::uuid,(allocation->>'blockMinute')::integer,(allocation->>'quantity')::integer);\n  END LOOP;\n  IF (SELECT sum(quantity::bigint*unit_price_cents) FROM public.order_item WHERE order_id=target) IS DISTINCT FROM total\n    OR (SELECT count(*) FROM public.order_item WHERE order_id=target)<>jsonb_array_length(lines) THEN\n    RAISE EXCEPTION 'ORDER_EDIT_INVALID';\n  END IF;\n  DELETE FROM public.native_order_edit_context WHERE backend_pid=pg_backend_pid() AND transaction_id=txid_current() AND order_id=target;\nEND $function$\n"
     },
     {
+      "name": "apply_native_order_pickup",
+      "args": "target uuid, expected_revision integer, receipt_id uuid, reviewed_cash integer",
+      "security_definer": true,
+      "config": [
+        "search_path=pg_catalog, pg_temp"
+      ],
+      "definition": "CREATE OR REPLACE FUNCTION public.apply_native_order_pickup(target uuid, expected_revision integer, receipt_id uuid, reviewed_cash integer)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE parent public.customer_order; total integer; net_paid numeric;\nBEGIN\n  IF target IS NULL OR expected_revision IS NULL OR receipt_id IS NULL OR\n    reviewed_cash IS NULL OR reviewed_cash < 0 OR expected_revision >= 2147483647\n  THEN RAISE EXCEPTION 'ORDER_PICKUP_AMOUNT'; END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtextextended('booking-capacity', 0));\n  SELECT * INTO parent FROM public.customer_order WHERE id = target FOR UPDATE;\n  IF NOT FOUND OR parent.revision <> expected_revision THEN RAISE EXCEPTION 'ORDER_CONFLICT'; END IF;\n  IF parent.status NOT IN ('CONFIRMED', 'PAID') THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;\n\n  total := COALESCE(parent.final_total_cents, parent.subtotal_cents - parent.discount_cents);\n  SELECT COALESCE((SELECT sum(p.amount_cents) FROM public.payment p\n    WHERE p.order_id = target AND p.status = 'SUCCEEDED'), 0)::numeric\n    - COALESCE((SELECT sum(r.amount_cents) FROM public.refund r JOIN public.payment p ON p.id = r.payment_id\n    WHERE p.order_id = target AND r.status = 'SUCCEEDED'), 0)::numeric\n    INTO net_paid;\n  IF reviewed_cash <> greatest(total - net_paid, 0) THEN RAISE EXCEPTION 'ORDER_CONFLICT'; END IF;\n\n  INSERT INTO public.native_order_pickup_context VALUES (pg_backend_pid(), txid_current(), target, receipt_id);\n  -- Advance the parent revision before writing the receipt.\n  UPDATE public.customer_order SET revision = expected_revision + 1, updated_at = now() WHERE id = target;\n  IF reviewed_cash > 0 THEN\n    INSERT INTO public.payment (id, order_id, amount_cents, method, status, received_at, created_at)\n      VALUES (receipt_id, target, reviewed_cash, 'CASH', 'SUCCEEDED', now(), now());\n  END IF;\n  UPDATE public.customer_order SET status = 'COMPLETED', final_total_cents = total, completed_at = now()\n    WHERE id = target;\n  DELETE FROM public.native_order_pickup_context\n    WHERE backend_pid = pg_backend_pid() AND transaction_id = txid_current() AND order_id = target;\nEND $function$\n"
+    },
+    {
       "name": "check_order_capacity_totals",
       "args": "",
       "security_definer": false,
@@ -3122,20 +3203,20 @@
     {
       "name": "guard_native_order_status",
       "args": "",
-      "security_definer": false,
+      "security_definer": true,
       "config": [
-        "search_path=pg_catalog, public, pg_temp"
+        "search_path=pg_catalog, pg_temp"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.guard_native_order_status()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE total integer;\nBEGIN\n  IF OLD.booking_managed AND NEW.status IS DISTINCT FROM OLD.status THEN\n    IF NEW.status='PAID' THEN\n      IF OLD.status<>'CONFIRMED' THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;\n      total := COALESCE(OLD.final_total_cents, OLD.subtotal_cents-OLD.discount_cents);\n      IF NEW.final_total_cents IS DISTINCT FROM total THEN RAISE EXCEPTION 'ORDER_TOTAL_REVIEW'; END IF;\n    ELSIF NEW.status='COMPLETED' AND OLD.status<>'PAID' THEN\n      RAISE EXCEPTION 'ORDER_NOT_PAID';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_native_order_status()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE total integer;\nBEGIN\n  IF OLD.booking_managed AND NEW.status IS DISTINCT FROM OLD.status THEN\n    IF NEW.status = 'PAID' THEN\n      IF OLD.status <> 'CONFIRMED' THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;\n      total := COALESCE(OLD.final_total_cents, OLD.subtotal_cents - OLD.discount_cents);\n      IF NEW.final_total_cents IS DISTINCT FROM total THEN RAISE EXCEPTION 'ORDER_TOTAL_REVIEW'; END IF;\n    ELSIF NEW.status = 'COMPLETED' AND OLD.status <> 'PAID' AND NOT (\n      OLD.status = 'CONFIRMED' AND EXISTS (\n        SELECT 1 FROM public.native_order_pickup_context\n        WHERE backend_pid = pg_backend_pid() AND transaction_id = txid_current() AND order_id = OLD.id\n      )\n    ) THEN\n      RAISE EXCEPTION 'ORDER_NOT_PAID';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n"
     },
     {
       "name": "guard_native_payment",
       "args": "",
-      "security_definer": false,
+      "security_definer": true,
       "config": [
-        "search_path=pg_catalog, public, pg_temp"
+        "search_path=pg_catalog, pg_temp"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.guard_native_payment()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE parent customer_order;\nBEGIN\n  -- Same parent lock as callable/connector writes; serializes with Paid and pickup.\n  SELECT * INTO parent FROM customer_order WHERE id=NEW.order_id FOR UPDATE;\n  IF parent.booking_managed AND parent.status<>'CONFIRMED' THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;\n  RETURN NEW;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_native_payment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE parent public.customer_order;\nBEGIN\n  SELECT * INTO parent FROM public.customer_order WHERE id = NEW.order_id FOR UPDATE;\n  IF parent.booking_managed AND parent.status <> 'CONFIRMED' AND NOT (\n    parent.status = 'PAID' AND NEW.method = 'CASH' AND NEW.status = 'SUCCEEDED' AND EXISTS (\n      SELECT 1 FROM public.native_order_pickup_context\n      WHERE backend_pid = pg_backend_pid() AND transaction_id = txid_current()\n        AND order_id = NEW.order_id AND receipt_id = NEW.id\n    )\n  ) THEN\n    RAISE EXCEPTION 'ORDER_LOCKED';\n  END IF;\n  RETURN NEW;\nEND $function$\n"
     },
     {
       "name": "guard_payment_correction_identity",

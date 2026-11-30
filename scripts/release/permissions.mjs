@@ -1,5 +1,16 @@
 // Effective privileges, including inherited grants. Keep this contract aligned
 // with the documented topic grants; table ownership is never a runtime grant.
+const pickupRoutine = 'apply_native_order_pickup(uuid,integer,uuid,integer)';
+
+export async function grantOrderPickup(client, ordersRole) {
+  const {rows: [{statement}]} = await client.query(
+    `SELECT CASE WHEN NOT has_function_privilege($1::name,$2::text,'EXECUTE')
+      THEN format('GRANT EXECUTE ON FUNCTION public.apply_native_order_pickup(uuid,integer,uuid,integer) TO %I', $1::text)
+      END AS statement`,
+    [ordersRole,`public.${pickupRoutine}`]);
+  if (statement) await client.query(statement);
+}
+
 export const policies = {
   STAFF: {
     select:['staff_account','staff_role_change','staff_role_control'],
@@ -12,7 +23,7 @@ export const policies = {
     insert:['customer_order','order_item','order_capacity_allocation','order_creation_request','order_action_request','payment','refund','order_audit_event','capacity_group','special_day_rule'],
     delete:['special_day_rule'],
     update:{special_day_rule:['capacity_per_block','day_keys','revision','saved_revision','updated_at','updated_by'],customer_order:['revision','status','final_total_cents','completed_at','updated_at','cancelled_at','cancellation_total_cents','roast_block_needed_reason'],payment:['amount_cents','status'],booking_settings:['block_minutes','revision','updated_at','updated_by'],capacity_group:['name','capacity_per_block','archived','revision','updated_at','updated_by']},
-    execute:['lock_order_creation_sources(uuid[],uuid)','apply_native_order_edit(uuid,integer,jsonb,jsonb,jsonb)'],
+    execute:['lock_order_creation_sources(uuid[],uuid)','apply_native_order_edit(uuid,integer,jsonb,jsonb,jsonb)',pickupRoutine],
   },
   SLIPS: {
     select:['order_slip_task'],
@@ -44,6 +55,10 @@ export async function verifyPermissions(client,parameters) {
         const wanted=(privilege==='SELECT'?policy.select:privilege==='INSERT'?policy.insert:privilege==='DELETE'?(policy.delete??[]):[]).includes(table);
         if(actual!==wanted) throw new Error(`${topic} unexpected ${privilege} privilege on ${table}`);
       }
+      if(table==='native_order_pickup_context') {
+        const exposed=(await client.query("SELECT has_any_column_privilege($1,$2,'SELECT,INSERT,UPDATE,REFERENCES') ok",[user,tableName])).rows[0].ok;
+        if(exposed) throw new Error(`Private order pickup context exposed to ${topic}`);
+      }
       if(table==='order_slip_task'&&topic!=='SLIPS') {
         const exposed=(await client.query("SELECT has_any_column_privilege($1,$2,'SELECT,INSERT,UPDATE,REFERENCES') ok",[user,tableName])).rows[0].ok;
         if(exposed) throw new Error(`Private order slip data exposed to ${topic}`);
@@ -61,7 +76,7 @@ export async function verifyPermissions(client,parameters) {
         if(actual!==wanted) throw new Error(`${topic} unexpected UPDATE privilege on ${table}.${column}`);
       }
     }
-    for(const routine of ['lock_order_creation_sources(uuid[],uuid)','apply_native_order_edit(uuid,integer,jsonb,jsonb,jsonb)','guard_historical_order_reopen()']) {
+    for(const routine of ['lock_order_creation_sources(uuid[],uuid)','apply_native_order_edit(uuid,integer,jsonb,jsonb,jsonb)','guard_historical_order_reopen()',pickupRoutine]) {
       const actual=(await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') ok",[user,`public.${routine}`])).rows[0].ok;
       if(actual!==policy.execute.includes(routine)) throw new Error(`${topic} unexpected EXECUTE on ${routine}`);
     }
@@ -79,6 +94,11 @@ export async function verifyPermissions(client,parameters) {
       has_any_column_privilege($1,'public.native_order_edit_context','SELECT,INSERT,UPDATE,REFERENCES') OR
       has_function_privilege($1,'public.apply_native_order_edit(uuid,integer,jsonb,jsonb,jsonb)','EXECUTE') exposed`,[user])).rows[0];
     if(result.exposed) throw new Error(`Private order edit access exposed to ${user}`);
+    const {rows: [{pickupExposed}]} = await client.query(`SELECT
+      has_table_privilege($1,'public.native_order_pickup_context','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR
+      has_any_column_privilege($1,'public.native_order_pickup_context','SELECT,INSERT,UPDATE,REFERENCES') OR
+      has_function_privilege($1,$2,'EXECUTE') AS "pickupExposed"`,[user,`public.${pickupRoutine}`]);
+    if(pickupExposed) throw new Error(`Private order pickup access exposed to ${user}`);
     const {rows: [{historicalGuardExposed}]} = await client.query(
       `SELECT has_function_privilege($1,'public.guard_historical_order_reopen()','EXECUTE') AS "historicalGuardExposed"`, [user]);
     if(historicalGuardExposed) throw new Error(`Historical order guard execution exposed to ${user}`);
@@ -90,6 +110,6 @@ export async function verifyPermissions(client,parameters) {
   }
   const publicAccess=(await client.query(`SELECT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace,
     LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE n.nspname='public'
-    AND p.proname IN ('apply_native_order_edit','lock_order_creation_sources','guard_historical_order_reopen') AND a.grantee=0 AND a.privilege_type='EXECUTE') exposed`)).rows[0];
+    AND p.proname IN ('apply_native_order_edit','lock_order_creation_sources','guard_historical_order_reopen','apply_native_order_pickup','guard_native_order_status','guard_native_payment') AND a.grantee=0 AND a.privilege_type='EXECUTE') exposed`)).rows[0];
   if(publicAccess.exposed) throw new Error('Private helper execution granted to PUBLIC');
 }

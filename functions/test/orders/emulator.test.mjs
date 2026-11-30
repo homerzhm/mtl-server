@@ -31,6 +31,10 @@ before(async()=>{
   const result=await r.json();assert.equal(!result.errors?.length,true,JSON.stringify(result));
   for(const migration of ['order-integrity.sql','order-paid-status.sql','order-capacity-booking.sql','order-actions.sql','payment-edits.sql','order-edits.sql','special-day-capacity.sql','mark-paid-with-balance.sql','historical-order-import.sql','automatic-roast-booking.sql','order-edit-price-override.sql'])await pool.query(await readFile(new URL(`../../../migrations/${migration}`,import.meta.url),'utf8'));
   await pool.query(await readFile(new URL('../../../migrations/mark-paid-with-balance.sql',import.meta.url),'utf8')); // Repeatable upgrade.
+  const pickupMigration = await readFile(new URL('../../../migrations/confirm-order-pickup.sql',import.meta.url),'utf8');
+  await pool.query(pickupMigration);
+  await pool.query(pickupMigration);
+  assert.equal((await pool.query(await readFile(new URL('../../../migrations/verify-confirm-order-pickup.sql',import.meta.url),'utf8'))).rows[0].ok,true);
   assert.equal((await pool.query(await readFile(new URL('../../../migrations/verify-mark-paid-with-balance.sql',import.meta.url),'utf8'))).rows[0].ok,true);
   assert.equal((await pool.query('SELECT count(*)::int n FROM capacity_group')).rows[0].n,0);
   // Test fixtures use the admin API; production migrations create no groups.
@@ -261,6 +265,102 @@ test('cash overpayment, finalization and pickup are audited, atomic and retry sa
   assert.equal((await query('GetOrder',{id})).order.status,'COMPLETED');
   assert.equal(Number((await query('GetOrder',{id})).financials[0].balanceCents),-50);
 });
+test('confirm pickup settles Confirmed and Paid orders exactly once, including refunds',async()=>{
+  for (const markPaid of [false,true]) {
+    const id = await actionOrder();
+    const deposit = action(id,0,'PAYMENT',60);
+    await actions.perform(actor,deposit);
+    await pool.query("INSERT INTO refund(id,payment_id,amount_cents,status,created_at) VALUES($1,$2,10,'SUCCEEDED',now())",
+      [randomUUID(),deposit.requestId]);
+    if (markPaid) await actions.perform(actor,action(id,1,'PAID'));
+    const revision = markPaid ? 2 : 1;
+    const pickup = action(id,revision,'CONFIRM_PICKUP',50);
+    await assert.rejects(actions.perform(actor,action(id,revision,'CONFIRM_PICKUP',40)),{code:'aborted'});
+    await assert.rejects(actions.perform(actor,action(id,revision-1,'CONFIRM_PICKUP',50)),{code:'aborted'});
+    const results = await Promise.all([actions.perform(actor,pickup),actions.perform(actor,pickup)]);
+    assert.deepEqual(results,[{id},{id}]);
+    await assert.rejects(actions.perform(actor,{...pickup,amountCents:51}),{code:'already-exists'});
+    await assert.rejects(actions.perform({...actor,uid:'other'},pickup),{code:'already-exists'});
+    const result = await query('GetOrder',{id});
+    assert.equal(result.order.status,'COMPLETED');
+    assert.equal(result.order.finalTotalCents,100);
+    assert.equal(Number(result.financials[0].balanceCents),0);
+    assert.equal(result.order.revision,revision+1);
+    const {rows:[receipt]} = await pool.query('SELECT * FROM payment WHERE id=$1',[pickup.requestId]);
+    assert.equal(receipt.amount_cents,50);
+    assert.equal(receipt.method,'CASH');
+    assert.equal(receipt.status,'SUCCEEDED');
+    const {rows:[audit]} = await pool.query('SELECT * FROM order_audit_event WHERE order_id=$1 AND order_revision=$2',[id,revision+1]);
+    assert.equal(audit.action,'ORDER_COMPLETED');
+    assert.equal(audit.actor_uid,actor.uid);
+    assert.equal(audit.changes.before.status,markPaid?'PAID':'CONFIRMED');
+    assert.equal(audit.changes.after.pickupConfirmed,true);
+    assert.equal(audit.changes.after.payment.id,receipt.id);
+    assert.equal(audit.changes.after.payment.receivedAt,receipt.received_at.toISOString());
+    assert.equal(audit.changes.after.completedAt,audit.occurred_at.toISOString());
+    await assert.rejects(actions.perform(actor,action(id,revision+1,'CONFIRM_PICKUP',0)),{code:'failed-precondition'});
+  }
+});
+
+test('confirm pickup preserves the ledger for fully paid and credit orders',async()=>{
+  for (const paid of [100,150]) {
+    const id = await actionOrder();
+    await actions.perform(actor,action(id,0,'PAYMENT',paid));
+    const request = action(id,1,'CONFIRM_PICKUP',0);
+    await actions.perform(actor,request);
+    await actions.perform(actor,request);
+    const result = await query('GetOrder',{id});
+    assert.equal(result.order.status,'COMPLETED');
+    assert.equal(Number(result.financials[0].balanceCents),100-paid);
+    assert.equal((await pool.query('SELECT count(*)::int n FROM payment WHERE order_id=$1',[id])).rows[0].n,1);
+    const {rows:[audit]} = await pool.query('SELECT changes FROM order_audit_event WHERE order_id=$1 AND order_revision=2',[id]);
+    assert.equal(audit.changes.after.payment,null);
+  }
+});
+
+test('concurrent cash and confirm pickup cannot both write the reviewed revision',async()=>{
+  const id = await actionOrder();
+  const payment = action(id,0,'PAYMENT',25);
+  const pickup = action(id,0,'CONFIRM_PICKUP',100);
+  const results = await Promise.allSettled([actions.perform(actor,payment),actions.perform(actor,pickup)]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.find(r=>r.status==='rejected').reason.code,'aborted');
+  assert.equal((await pool.query('SELECT count(*)::int n FROM payment WHERE order_id=$1',[id])).rows[0].n,1);
+});
+
+test('direct pickup waits for the capacity lock before checking the order revision',async()=>{
+  const id = await actionOrder();
+  const capacityWriter = await pool.connect();
+  const pickup = await pool.connect();
+  try {
+    await capacityWriter.query('BEGIN');
+    await capacityWriter.query("SELECT pg_advisory_xact_lock(hashtextextended('booking-capacity', 0))");
+    await pickup.query('BEGIN');
+    await pickup.query("SET LOCAL lock_timeout = '100ms'");
+    // A stale revision would return ORDER_CONFLICT immediately if checked first.
+    await assert.rejects(pickup.query('SELECT public.apply_native_order_pickup($1,$2,$3,$4)',
+      [id,1,randomUUID(),100]),{code:'55P03'});
+  } finally {
+    await pickup.query('ROLLBACK');
+    await capacityWriter.query('ROLLBACK');
+    pickup.release();
+    capacityWriter.release();
+  }
+});
+
+test('confirm pickup rolls back the receipt and order when audit recording fails',async()=>{
+  const id = await actionOrder();
+  const request = action(id,0,'CONFIRM_PICKUP',100);
+  await pool.query(`INSERT INTO order_audit_event(id,order_id,action,actor_uid,occurred_at,order_revision,changes)
+    VALUES($1,$2,'ORDER_MARKED_PAID',$3,now(),1,'{"before":{},"after":{}}')`,[randomUUID(),id,actor.uid]);
+  await assert.rejects(actions.perform(actor,request),{code:'23505'});
+  const {rows:[order]} = await pool.query('SELECT status,revision,final_total_cents,completed_at FROM customer_order WHERE id=$1',[id]);
+  assert.deepEqual(order,{status:'CONFIRMED',revision:0,final_total_cents:null,completed_at:null});
+  assert.equal((await pool.query('SELECT 1 FROM payment WHERE id=$1',[request.requestId])).rowCount,0);
+  assert.equal((await pool.query('SELECT 1 FROM order_action_request WHERE id=$1',[request.requestId])).rowCount,0);
+  assert.equal((await pool.query('SELECT 1 FROM native_order_pickup_context')).rowCount,0);
+});
+
 test('admins reopen atomically with the ledger, agreed total and allocations intact',async()=>{
   const v=input();
   v.scheduledFor='2030-06-02T18:00:00.000Z';
@@ -397,6 +497,12 @@ test('order action callable rejects anonymous callers and enforces actual restri
   assert.equal(paidBody.result?.id,balanceDueID,JSON.stringify(paidBody));
   assert.equal(Number((await query('GetOrder',{id:balanceDueID})).financials[0].balanceCents),100);
   await actions.perform(actor,action(balanceDueID,1,'PICKUP'));
+  const duePickupID=await actionOrder();
+  const pickupResponse=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
+    body:JSON.stringify({data:action(duePickupID,0,'CONFIRM_PICKUP',100)})});
+  const pickupBody=await pickupResponse.json();
+  assert.equal(pickupBody.result?.id,duePickupID,JSON.stringify(pickupBody));
+  assert.equal(Number((await query('GetOrder',{id:duePickupID})).financials[0].balanceCents),0);
   const reopen=action(balanceDueID,2,'REOPEN');
   const reopenResponse=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
     body:JSON.stringify({data:reopen})});
@@ -407,7 +513,8 @@ test('order action callable rejects anonymous callers and enforces actual restri
     GRANT SELECT ON customer_order,payment,refund,order_action_request,order_capacity_allocation,order_item,product,booking_settings,capacity_group TO action_runtime;
     GRANT UPDATE(revision,status,final_total_cents,completed_at,updated_at) ON customer_order TO action_runtime;
     GRANT UPDATE(amount_cents,status) ON payment TO action_runtime;
-    GRANT INSERT ON payment,order_action_request,order_audit_event TO action_runtime`);
+    GRANT INSERT ON payment,order_action_request,order_audit_event TO action_runtime;
+    GRANT EXECUTE ON FUNCTION public.apply_native_order_pickup(uuid,integer,uuid,integer) TO action_runtime`);
   const restricted=new pg.Pool({connectionString:'postgresql://action_runtime:test-only@127.0.0.1:15432/restaurant',max:2});
   try {
     const service=new OrderActionService(restricted);
@@ -419,6 +526,14 @@ test('order action callable rejects anonymous callers and enforces actual restri
     await service.perform(actor,action(id,4,'PAID'));
     await service.perform(actor,action(id,5,'PICKUP'));
     assert.deepEqual(await service.perform(admin,action(id,6,'REOPEN')),{id});
+    const paidDueID=await actionOrder();
+    await assert.rejects(restricted.query("UPDATE customer_order SET status='COMPLETED', completed_at=now() WHERE id=$1",
+      [paidDueID]),/ORDER_NOT_PAID/);
+    await service.perform(actor,action(paidDueID,0,'PAID'));
+    await assert.rejects(restricted.query(`INSERT INTO payment(id,order_id,amount_cents,method,status,received_at,created_at)
+      VALUES($1,$2,100,'CASH','SUCCEEDED',now(),now())`,[randomUUID(),paidDueID]),/ORDER_LOCKED/);
+    await assert.rejects(restricted.query('SELECT * FROM native_order_pickup_context'),{code:'42501'});
+    assert.deepEqual(await service.perform(actor,action(paidDueID,1,'CONFIRM_PICKUP',100)),{id:paidDueID});
     for(const token of [{staff:'true'}, {staff:true,firebase:{sign_in_provider:'password'}},{}])
       await assert.rejects(service.perform({uid:'bad',token},action(id,3,'PAYMENT',10)),{code:'permission-denied'});
   } finally {await restricted.end();}

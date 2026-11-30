@@ -134,7 +134,7 @@ export async function assertPromotable(client,commit,m,fingerprint) {
   if((await migrationState(client,m)).length) throw new Error('Dev migrations are incomplete');
 }
 export async function assertEmpty(client) {
-  const tables=['product','client','capacity_group','customer_order','order_item','payment','refund','order_audit_event','order_capacity_allocation','order_creation_request','order_action_request','native_order_edit_context','report_entry','report_entry_change','order_slip_task'];
+  const tables=['product','client','capacity_group','customer_order','order_item','payment','refund','order_audit_event','order_capacity_allocation','order_creation_request','order_action_request','native_order_edit_context','native_order_pickup_context','report_entry','report_entry_change','order_slip_task'];
   for(const table of tables) if((await client.query(`SELECT EXISTS(SELECT 1 FROM public.${table}) populated`)).rows[0].populated) throw new Error(`Expected empty business table: ${table}`);
 }
 

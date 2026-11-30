@@ -153,3 +153,16 @@ test('automatic roast matching keeps early pickup and uses only the correspondin
   for (const patch of [{allocations},{expectedSettingsRevision},{expectedGroups},{priceOverrideCents:-1},{priceOverrideCents:2147483648}])
     assert.throws(()=>validateInput({...automatic,...patch}),{code:'invalid-argument'});
 });
+
+test('confirm pickup requires explicit nonnegative Int32 cents',async()=>{
+  const {validateAction} = await import('../../lib/orders/actions.js');
+  const pickup = {requestId:randomUUID(),id:randomUUID(),expectedRevision:0,action:'CONFIRM_PICKUP'};
+  for (const amountCents of [0,1,2147483647]) {
+    assert.equal(validateAction({...pickup,amountCents}).amountCents,amountCents);
+  }
+  for (const amountCents of [undefined,null,-1,0.5,'0',2147483648]) {
+    assert.throws(()=>validateAction({...pickup,amountCents}),{code:'invalid-argument'});
+  }
+  assert.equal(validateAction({...pickup,action:'PICKUP'}).amountCents,null);
+  assert.throws(()=>validateAction({...pickup,action:'PICKUP',amountCents:0}),{code:'invalid-argument'});
+});
