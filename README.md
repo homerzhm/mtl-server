@@ -396,6 +396,14 @@ The group refactor breaks the unreleased lechon-specific connector/callable cont
 There is no old-app compatibility layer. Deployed to dev on 2026-11-12; existing
 orders and allocations were preserved without a reset. See the release record below.
 
+### Automatic roast pickup times
+
+`createStaffOrder` accepts automatic roast pickups from 8:00 a.m. Toronto time
+in 15-minute increments. For pickups earlier than the first configured block,
+automatic assignment uses that first block. To verify in dev, check an 8:00 a.m.
+pickup with capacity, a flagged order on a full block, and the Plan Sheet after
+manual assignment. The migration 017 procedure records the original rollout.
+
 ## Historical: native live Orders and roast booking (2026-11-09)
 
 The additive native integration deployed to dev is documented in
