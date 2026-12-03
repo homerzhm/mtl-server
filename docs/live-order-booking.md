@@ -579,10 +579,10 @@ The price is stored as the agreed total and stays fixed through item edits.
 Deposits are validated against the sell price and keep the same cash-receipt
 and order lifecycle rules.
 
-Toronto pickup starts at 10:00 AM in 15-minute steps. The callable chooses the
-latest block at or before pickup, with the first block used for earlier
-pickups. It books all required capacity groups there or saves a managed order
-with zero allocations and a reason. If the selected block starts during
+Automatic booking accepts Toronto pickup from 8:00 AM in 15-minute steps.
+The callable chooses the latest block at or before pickup, with the first block
+used for earlier pickups. It books all required capacity groups there or saves a
+managed order with zero allocations and a reason. If the selected block starts during
 creation, the order and any receipt are saved with `BLOCK_STARTED` and zero
 allocations. It uses effective special-day limits. An edit can reduce an
 existing allocation while keeping the saved pickup.
@@ -603,5 +603,5 @@ release through the same managed command to restore saved constraint definitions
 Migration 018 installs the allocation checks and
 preserves explicitly overridden totals in the edit routine. Deploy the
 connector and callables before distributing the updated Staff app. Verify a
-10:00 AM order with room, a flagged order on a full block, and the change in
+8:00 AM order with room, a flagged order on a full block, and the change in
 the Plan Sheet after manual assignment in dev before promoting.

@@ -1258,7 +1258,7 @@ test('automatic booking, assignment and admin override are atomic and preserve t
   await pool.query(`INSERT INTO product(id,name,price_cents,is_active,capacity_group_id,revision,created_at)
     VALUES($1,'Auto main',100,true,$2,0,now()),($3,'Auto side',50,true,$4,0,now())`,
     [mainProduct,mainGroup,sideProduct,sideGroup]);
-  const earlyPickup='2035-06-01T14:00:00.000Z';
+  const earlyPickup='2035-06-01T12:00:00.000Z';
   const request=(scheduledFor=earlyPickup)=>({
     id:randomUUID(),items:[
       {id:randomUUID(),productId:mainProduct,expectedRevision:0,quantity:2},

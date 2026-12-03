@@ -1,6 +1,7 @@
 import {HttpsError} from 'firebase-functions/v2/https';
 
 export const timeZone = 'America/Toronto';
+const earliestAutomaticPickupMinute = 8 * 60;
 export type CreateInput = {
   id: string; items: {id:string; productId:string; expectedRevision:number; quantity:number}[];
   clientId: string | null; contactPhoneNumber: string | null; scheduledFor: string;
@@ -89,7 +90,8 @@ export function blockHasStarted(day: string, minute: number, now: Date): boolean
 
 export function validateTiming(input:CreateInput, now:Date) {
   const pickup=new Date(input.scheduledFor), p=localParts(pickup), n=localParts(now);
-  if(pickup<=now||p.second!==0||pickup.getUTCMilliseconds()!==0||p.minute%15!==0||(input.autoAssignRoastBlock && p.minute<600)||
+  if(pickup<=now||p.second!==0||pickup.getUTCMilliseconds()!==0||p.minute%15!==0||
+    (input.autoAssignRoastBlock && p.minute<earliestAutomaticPickupMinute)||
     input.allocations.some(a=>a.blockMinute>p.minute||(p.day===n.day&&a.blockMinute<=n.minute))) {
     throw new HttpsError('failed-precondition','PICKUP_EXPIRED');
   }
