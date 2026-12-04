@@ -1,7 +1,5 @@
 import {CatalogProduct, exactObject, InvalidPreview, SlipSource, validatePreview, validateTranscript} from './preview';
 
-export type ModelSelection = {provider: 'vertex' | 'openai' | 'deepseek'; model: string};
-
 export interface SlipModelProvider {
   transcribe(photo: Buffer, signal: AbortSignal): Promise<unknown>;
   review(photo: Buffer, sources: SlipSource[], catalog: CatalogProduct[], signal: AbortSignal): Promise<unknown>;

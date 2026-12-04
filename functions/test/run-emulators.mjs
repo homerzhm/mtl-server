@@ -45,7 +45,7 @@ try {
     'SLIPS_DEEPSEEK_SECRET=mtl-slips-deepseek',
     'SLIPS_VERTEX_LOCATION=us','SLIPS_VERTEX_REQUEST_TYPE=shared',
     `SLIPS_LOCAL_DATABASE_URL=${url}`,
-  ].join('\n'));
+  ].join('\n') + '\n');
   const config = join(directory,'firebase.json');
   await writeFile(config,JSON.stringify({dataconnect:{source:join(root,'dataconnect')},
     functions:[{source:'functions',codebase:'server',runtime:'nodejs22'}],

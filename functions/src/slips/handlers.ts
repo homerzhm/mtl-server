@@ -7,7 +7,8 @@ import {slipDatabase} from './database';
 import {bucketStorage, taskQueue} from './infrastructure';
 import {createProvider} from './providers';
 import {OrderSlipService} from './service';
-import {googleTransport} from './transport';
+import {localSlipDependencies} from './local';
+import {googleTransport} from '../shared/transport';
 
 const base = {region: slipsRegion, serviceAccount: slipsIdentity, maxInstances: 1, concurrency: 2};
 const callableOptions = {...base, timeoutSeconds: 60, memory: '512MiB'} as const;
@@ -24,6 +25,8 @@ export function requireSlipAdmin(auth?: {uid: string; token: Record<string, unkn
 async function service() {
   const project = process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT;
   if (!project) throw new Error('Slip project unavailable');
+  const local = await localSlipDependencies(project);
+  if (local) return new OrderSlipService({...local, database: await slipDatabase(), operationalLog: event => logger.warn(event)});
   const request = isEmulator() ? async () => { throw new Error('Slip emulator cloud access is disabled'); } : googleTransport();
   return new OrderSlipService({
     database: await slipDatabase(),

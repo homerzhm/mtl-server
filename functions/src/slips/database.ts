@@ -2,7 +2,7 @@ import {AuthTypes, Connector} from '@google-cloud/cloud-sql-connector';
 import {randomInt, randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
 import {isEmulator, slipsDatabase, slipsInstance, slipsUser} from './config';
-import {ModelSelection} from './model';
+import type {ModelSelection} from '../shared/llm/client';
 import {CatalogProduct, OrderSlipPreview} from './preview';
 
 export type FailureCode = 'photo_unavailable' | 'invalid_preview' | 'processing_unavailable';
@@ -39,9 +39,13 @@ async function openPool() {
   }
 }
 
-export async function slipDatabase() {
+export function slipPool() {
   pool ??= openPool().catch(error => { pool = undefined; throw error; });
-  return new SlipDatabase(await pool);
+  return pool;
+}
+
+export async function slipDatabase() {
+  return new SlipDatabase(await slipPool());
 }
 
 export class SlipDatabase {

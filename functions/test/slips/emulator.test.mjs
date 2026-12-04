@@ -6,7 +6,7 @@ import pg from 'pg';
 import sharp from 'sharp';
 import {SlipDatabase} from '../../lib/slips/database.js';
 import {OrderSlipService} from '../../lib/slips/service.js';
-import {RemoteFailure} from '../../lib/slips/transport.js';
+import {RemoteFailure} from '../../lib/shared/transport.js';
 import {id,productId,secondProductId,provider} from './fixtures.mjs';
 
 const url=process.env.STAFF_LOCAL_DATABASE_URL;

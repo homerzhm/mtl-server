@@ -1,5 +1,6 @@
 import {defineString} from 'firebase-functions/params';
-import {ModelSelection} from './model';
+import type {ModelSelection} from '../shared/llm/client';
+import type {VertexServing} from '../shared/llm/providers';
 
 export const slipsRegion = defineString('SLIPS_REGION', {default: 'northamerica-northeast1'});
 export const slipsIdentity = defineString('SLIPS_RUNTIME_SERVICE_ACCOUNT');
@@ -13,10 +14,6 @@ const slipsVertexRequestType = defineString('SLIPS_VERTEX_REQUEST_TYPE', {defaul
 export const slipsOpenAIModel = defineString('SLIPS_OPENAI_MODEL', {default: 'gpt-5.4-mini'});
 export const slipsOpenAISecret = defineString('SLIPS_OPENAI_SECRET', {default: 'mtl-slips-openai'});
 export const slipsDeepSeekSecret = defineString('SLIPS_DEEPSEEK_SECRET', {default: 'mtl-slips-deepseek'});
-
-export type VertexServing =
-  | {location: 'northamerica-northeast1'; requestType: 'dedicated'}
-  | {location: 'us'; requestType: 'shared' | 'dedicated'};
 
 export function vertexServing(): VertexServing {
   const location = slipsVertexLocation.value();

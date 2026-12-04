@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {Dispatch} from './database';
-import {GoogleRequest, RemoteFailure, readJson} from './transport';
+import {GoogleRequest, RemoteFailure, readJson} from '../shared/transport';
 
 export interface SlipStorage {
   save(key: string, photo: Buffer, hash: string): Promise<string>;
@@ -59,17 +59,20 @@ export class PhotoConflict extends Error {
   constructor() { super('Slip photo conflicts with previous upload'); }
 }
 
-export function taskQueue(project: string, region: string, invoker: string, request: GoogleRequest) {
+export function taskQueue(project: string, region: string, invoker: string, request: GoogleRequest, emulator?: URL) {
   const parent = `projects/${project}/locations/${region}/queues/processOrderSlipTask`;
-  const url = `https://${region}-${project}.cloudfunctions.net/processOrderSlipTask`;
+  const endpoint = emulator ? new URL(`/${parent}/tasks`, emulator).href : `https://cloudtasks.googleapis.com/v2/${parent}/tasks`;
+  // An empty target lets the Tasks emulator use the worker URL it registered.
+  const url = emulator ? '' : `https://${region}-${project}.cloudfunctions.net/processOrderSlipTask`;
   return async (task: Dispatch) => {
     const body = Buffer.from(JSON.stringify({data: {taskId: task.id, generation: task.dispatch_generation}})).toString('base64');
-    const response = await request(`https://cloudtasks.googleapis.com/v2/${parent}/tasks`, {
-      method: 'POST', signal: deadline(),
+    const response = await request(endpoint, {
+      method: 'POST', signal: deadline(), headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({task: {
         name: `${parent}/tasks/${task.id}-${task.dispatch_generation}`,
         dispatchDeadline: '140s',
-        httpRequest: {httpMethod: 'POST', url, oidcToken: {serviceAccountEmail: invoker, audience: url},
+        httpRequest: {httpMethod: 'POST', url,
+          ...(emulator ? {} : {oidcToken: {serviceAccountEmail: invoker, audience: url}}),
           headers: {'Content-Type': 'application/json'}, body},
       }}),
     });

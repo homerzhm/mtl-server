@@ -22,3 +22,38 @@ Resolve contacts with the usual client selector. Refresh catalog revisions and c
 The queue receives task ID and dispatch generation only. Processing is leased and retries are bounded. Expired tasks disappear from reads after 30 days, then the reconciler deletes the stored photo generation before deleting its row. The bucket lifecycle also removes orphaned uploads. SQL backups and provider retention follow their respective environment settings.
 
 After a separately authorized Development release, submit a synthetic complete slip and an ambiguous slip. Verify both can be reopened by a different Admin and Staff-only requests are denied. Observe the saved status and preview, fetch the private photo, and confirm product revisions, capacity and cash confirmation are still resolved in the order editor. Verify the effective privileges, queue, scheduler, bucket, and selected model. Exercise expiry with a disposable fixture. Automated tests use stubbed providers and storage and never call cloud services.
+
+## Run the inbox locally
+
+Install the Functions dependencies with `npm --prefix functions ci` under native Node 22. Use a current Firebase CLI with the SQL Connect emulator installed. Supply your model credential in the launcher environment.
+
+```sh
+# DeepSeek reads DEEPSEEK_API_KEY.
+npm --prefix functions run slips:local
+
+# OpenAI reads OPENAI_API_KEY. SLIPS_OPENAI_MODEL can override its model.
+npm --prefix functions run slips:local -- --provider openai
+
+# Vertex uses Application Default Credentials for the model project you specify.
+npm --prefix functions run slips:local -- --provider vertex --vertex-project YOUR_VERTEX_PROJECT
+```
+
+Vertex uses Montréal dedicated serving by default. For US shared serving, set `SLIPS_VERTEX_LOCATION=us` and `SLIPS_VERTEX_REQUEST_TYPE=shared` in the launcher environment.
+
+Wait for **Local slip inbox ready**. In another terminal, submit a synthetic JPEG with a handwritten line such as “2 × Roast Pork 12 lb”, a pickup time, and a PAY amount. The seed catalog includes Roast Pork 12 lb and Roast Chicken.
+
+```sh
+npm --prefix functions run slips:submit -- /path/to/synthetic-slip.jpg
+```
+
+The harness signs in to the local Auth emulator, submits via the Firebase callable, and polls the saved task. The Tasks emulator invokes the actual Functions worker. The request UUID and status go to stderr. The final task, including the app preview, goes to stdout. To resume polling after a lost response, pass the printed request UUID as the second argument with the original JPEG.
+
+Edit the instructions in [model.ts](../functions/src/slips/model.ts) or the corresponding TypeScript logic. Wait for TypeScript to report a clean build and the Functions emulator to reload, then submit again without a request UUID to start a fresh two-pass model run. Check the preview’s sources, item quantity, pickup, and PAY against the synthetic image. Press Ctrl-C in the launcher to discard the local project, database, and photos. The live workflow sends the JPEG to the selected model provider. Use synthetic slips for prompt testing.
+
+The local project uses loopback ports 5001, 9099, 9399, 9499 and PostgreSQL on 15433. Its Auth, queue and database are disposable. A table in the disposable database provides private, generation-checked photo storage. The existing emulator tests exercise reconciliation, retries, and cleanup. The local launcher leaves scheduled reconciliation to the deployed environment.
+
+For deterministic end-to-end verification with no external model calls, stop any Firebase servers on the same ports and run:
+
+```sh
+npm --prefix functions run test:slips:local
+```

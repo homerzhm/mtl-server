@@ -4,7 +4,8 @@ import sharp from 'sharp';
 import {readOrderSlipTasks, requireSlipAdmin, submitOrderSlipTask} from '../../lib/slips/handlers.js';
 import {decodePhoto, normalizePhoto} from '../../lib/slips/photo.js';
 import {interpret} from '../../lib/slips/model.js';
-import {createProvider, vertexProvider, responsesProvider} from '../../lib/slips/providers.js';
+import {createProvider, slipModel} from '../../lib/slips/providers.js';
+import {vertexClient, responsesClient} from '../../lib/shared/llm/providers.js';
 import {taskQueue, bucketStorage} from '../../lib/slips/infrastructure.js';
 import {validatePreview} from '../../lib/slips/preview.js';
 import {catalog, id, preview, productId, provider, unknown} from './fixtures.mjs';
@@ -118,8 +119,8 @@ for (const {name, serving, host, provider, modelName} of [
         ? {candidates: [{finishReason: 'STOP', content: {parts: [{text}]}}]}
         : {status: 'completed', output: [{type: 'message', content: [{type: 'output_text', text}]}]};
     };
-    const model = serving ? vertexProvider('test-project', 'gemini-3.8-flash', request, serving)
-      : responsesProvider(provider, modelName, request);
+    const model = slipModel(serving ? vertexClient('test-project', 'gemini-3.8-flash', request, serving)
+      : responsesClient(provider, modelName, request));
     const result = await interpret(model, Buffer.from('photo'), async () => {
       events.push('load catalog');
       return activeCatalog;
@@ -223,3 +224,24 @@ for (const [provider, endpoint] of [['openai','https://api.openai.com/v1/respons
     assert.equal(fetch.mock.callCount(),1);
   });
 }
+
+test('shared model clients distinguish malformed output from transport errors', async () => {
+  const signal = deadline();
+  const request = {
+    instructions: 'Return JSON', inputs: [{type: 'text', text: 'fixture'}],
+    schema: {name: 'fixture', definition: {}}, maxOutputTokens: 50, signal,
+  };
+  const badVertex = vertexClient('fixture', 'test-model', async () => ({
+    candidates: [{finishReason: 'STOP', content: {parts: [{text: '{broken'}]}}],
+  }), {location: 'us', requestType: 'shared'});
+  const badResponses = responsesClient('deepseek', 'test-model', async () => ({
+    status: 'incomplete', output: [],
+  }));
+  for (const client of [badVertex, badResponses]) {
+    await assert.rejects(client.generateJson(request), {message: 'Invalid structured model response'});
+    await assert.rejects(slipModel(client).transcribe(Buffer.from('image'), signal), {message: 'Invalid slip preview'});
+  }
+  const transportError = new Error('transport failed');
+  const unreachable = responsesClient('openai', 'test-model', async () => { throw transportError; });
+  await assert.rejects(slipModel(unreachable).transcribe(Buffer.from('image'), signal), error => error === transportError);
+});

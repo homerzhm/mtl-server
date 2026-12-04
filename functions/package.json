@@ -9,7 +9,10 @@
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test test/*/unit.test.mjs",
     "test:emulators": "npm run build && node test/run-emulators.mjs",
-    "staff:setup": "node lib/staff/setup.js"
+    "staff:setup": "node lib/staff/setup.js",
+    "slips:local": "node scripts/slip-local.mjs",
+    "slips:submit": "node scripts/slip-http.mjs",
+    "test:slips:local": "node scripts/slip-local.mjs --fixture"
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "^1.8.5",

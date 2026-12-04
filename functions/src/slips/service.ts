@@ -3,10 +3,11 @@ import {HttpsError} from 'firebase-functions/v2/https';
 import {uuid} from '../orders/booking';
 import {Dispatch, FailureCode, SlipDatabase, SlipTask} from './database';
 import {PhotoConflict, SlipStorage} from './infrastructure';
-import {interpret, ModelSelection, SlipModelProvider} from './model';
+import type {ModelSelection} from '../shared/llm/client';
+import {interpret, SlipModelProvider} from './model';
 import {checksum, decodePhoto, normalizePhoto} from './photo';
 import {exactObject, InvalidPreview} from './preview';
-import {RemoteFailure} from './transport';
+import {RemoteFailure} from '../shared/transport';
 
 type Dependencies = {
   database: Pick<SlipDatabase, keyof SlipDatabase>;
