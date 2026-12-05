@@ -1,6 +1,7 @@
 import {HttpsError} from 'firebase-functions/v2/https';
 import type {Pool, PoolClient} from 'pg';
 import {integer, uuid} from './booking';
+import {isCalendarDay, manageRoastDates, validateRoastDate, type RoastDateChange} from './roast-dates';
 import {changeSpecialDay, isSpecialDayAction, validateSpecialDay, type SpecialDayChange} from './special-days';
 import {requireOrderCaller, type OrderCaller} from './permissions';
 
@@ -14,7 +15,7 @@ export function requireBookingAdmin(caller: OrderCaller | undefined) {
   if(actor.token.staff!==true||actor.token.admin!==true) throw new HttpsError('permission-denied','Staff and Admin access required');
   return actor;
 }
-type ConfigurationChange = SpecialDayChange |
+type ConfigurationChange = SpecialDayChange | RoastDateChange |
   {action:'UPDATE_SETTINGS'; expectedRevision:number; blockMinutes:number[]} |
   {action:'CREATE_GROUP'; id:string; code:string; name:string; capacityPerBlock:number} |
   {action:'UPDATE_GROUP'; id:string; expectedRevision:number; name:string; capacityPerBlock:number; archived:boolean};
@@ -22,6 +23,7 @@ export function validateConfiguration(raw:unknown):ConfigurationChange {
   const fail=():never=>{throw new HttpsError('invalid-argument','BOOKING_CONFIGURATION_INVALID');};
   if(!raw||typeof raw!=='object'||Array.isArray(raw)) return fail();
   const v=raw as Record<string,unknown>;
+  if(v.action==='LIST_ROAST_DATES'||v.action==='SET_ROAST_DATE') return validateRoastDate(v);
   if(isSpecialDayAction(v.action)) return validateSpecialDay(v);
   const allowed=v.action==='UPDATE_SETTINGS'?['action','expectedRevision','blockMinutes']:
     v.action==='CREATE_GROUP'?['action','id','code','name','capacityPerBlock']:
@@ -54,6 +56,11 @@ export class BookingConfigurationService {
     const actor=requireBookingAdmin(caller),input=validateConfiguration(raw),db=await this.pool.connect();
     try {
       await db.query('BEGIN');await lockCapacity(db);
+      if(input.action==='LIST_ROAST_DATES'||input.action==='SET_ROAST_DATE') {
+        const saved=await manageRoastDates(db,actor.uid,input,new Date());
+        await db.query('COMMIT');
+        return saved;
+      }
       if(input.action==='CREATE_SPECIAL_DAY'||input.action==='UPDATE_SPECIAL_DAY'||input.action==='REMOVE_SPECIAL_DAY') {
         const saved=await changeSpecialDay(db,actor.uid,input);
         await db.query('COMMIT');
@@ -82,8 +89,7 @@ export class BookingConfigurationService {
 export function validateAvailability(raw:unknown) {
   const v=raw as {day?:unknown; offset?:unknown};
   if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['day','offset'].includes(k))||
-    typeof v.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v.day)||v.day<'0001-01-01'||
-    !Number.isFinite(Date.parse(v.day+'T00:00:00Z'))||new Date(v.day+'T00:00:00Z').toISOString().slice(0,10)!==v.day||!integer(v.offset??0))
+    !isCalendarDay(v.day)||!integer(v.offset??0))
     throw new HttpsError('invalid-argument','BOOKING_AVAILABILITY_INVALID');
   return {day:v.day,offset:Number(v.offset??0)};
 }
@@ -94,7 +100,7 @@ export class BookingAvailabilityService {
     try {
       // Settings, revisions and counts must describe the same committed snapshot.
       await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-      const s=(await db.query("SELECT * FROM booking_settings WHERE id='default'")).rows[0];
+      const s=(await db.query("SELECT revision,public.effective_roast_blocks(block_minutes,$1) AS block_minutes FROM booking_settings WHERE id='default'",[input.day])).rows[0];
       if(!s) throw new HttpsError('failed-precondition','BOOKING_NOT_CONFIGURED');
       const rows=(await db.query(`SELECT g.id,g.code,g.name,g.archived,g.revision,c.capacity,b.minute,
           COALESCE(a.booked,0)::text AS booked,(c.capacity-COALESCE(a.booked,0))::text AS remaining

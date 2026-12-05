@@ -10,6 +10,7 @@ import {componentStage} from '../../scripts/release/cli.mjs';
 import {up as deploySpecialDaySchema} from '../../migrations/deploy-special-day-schema.mjs';
 import {up as deployReportSchema} from '../../migrations/deploy-report-schema.mjs';
 import {up as deployAutomaticRoastSchema} from '../../migrations/deploy-automatic-roast-schema.mjs';
+import {up as deployRoastDateSchema} from '../../migrations/deploy-roast-schedule-date-schema.mjs';
 import {up as deploySlipSchema} from '../../migrations/deploy-order-slip-schema.mjs';
 let client,manifest;
 before(async()=>{
@@ -98,6 +99,7 @@ test('special-day schema maintenance creates SQL before registration and resumes
   await deploySpecialDaySchema(client,{firebase,parameters});
   await deploySpecialDaySchema(client,{firebase,parameters});
   await client.query(await readFile(join(root,'migrations/special-day-capacity.sql'),'utf8'));
+  await client.query(await readFile(join(root,'migrations/roast-schedule-dates.sql'),'utf8'));
   await verifyContract(client,manifest);
   await verifyPermissions(client,parameters);
   assert.equal((await client.query(await readFile(join(root,'migrations/verify-special-day-capacity.sql'),'utf8'))).rows[0].ok,true);
@@ -183,11 +185,33 @@ test('automatic roast schema stages columns and restores Report checks after int
   const verifyBooking=await readFile(join(root,'migrations/verify-automatic-roast-booking.sql'),'utf8');
   assert.equal((await client.query(verifyBooking)).rows[0].ok,true);
   await client.query(await readFile(join(root,'migrations/order-edit-price-override.sql'),'utf8'));
+  await client.query(await readFile(join(root,'migrations/roast-schedule-dates.sql'),'utf8'));
   const verifyEditPrice=await readFile(join(root,'migrations/verify-order-edit-price-override.sql'),'utf8');
   assert.equal((await client.query(verifyEditPrice)).rows[0].ok,true);
   await verifyContract(client,manifest);
   await verifyPermissions(client,parameters);
 });
+test('six-block date registration limits connector access and can resume after interruption',async()=>{
+  const definition=await readFile(join(root,'migrations/verify-roast-schedule-date-schema.sql'),'utf8');
+  const canReference=async()=>(await client.query("SELECT has_table_privilege('firebasewriter_restaurant_public','public.roast_schedule_date','REFERENCES') ok")).rows[0].ok;
+  let registrations=0;
+  const firebase=async(command,args)=>{
+    registrations++;
+    assert.equal(command,'deploy');
+    assert.deepEqual(args,['--only','dataconnect:restaurant:schema','--non-interactive']);
+    assert.equal((await client.query(definition)).rows[0].ok,true);
+    assert.equal(await canReference(),true);
+    if(registrations===1) throw new Error('Six-block date registration interrupted');
+  };
+  await assert.rejects(deployRoastDateSchema(client,{parameters,firebase}),/Six-block date registration interrupted/);
+  assert.equal(await canReference(),false);
+  await deployRoastDateSchema(client,{parameters,firebase});
+  assert.equal(registrations,2);
+  assert.equal(await canReference(),false);
+  await verifyContract(client,manifest);
+  await verifyPermissions(client,parameters);
+});
+
 test('native protection tampering and inherited private grants are detected',async()=>{
   await rollback(async()=>{
     await client.query('ALTER TABLE order_audit_event DISABLE TRIGGER order_audit_immutable');

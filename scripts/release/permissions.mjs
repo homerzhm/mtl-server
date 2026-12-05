@@ -19,9 +19,9 @@ export const policies = {
     execute:[],
   },
   ORDERS: {
-    select:['product','client','customer_order','order_item','order_capacity_allocation','order_creation_request','order_action_request','payment','refund','booking_settings','capacity_group','special_day_rule'],
-    insert:['customer_order','order_item','order_capacity_allocation','order_creation_request','order_action_request','payment','refund','order_audit_event','capacity_group','special_day_rule'],
-    delete:['special_day_rule'],
+    select:['product','client','customer_order','order_item','order_capacity_allocation','order_creation_request','order_action_request','payment','refund','booking_settings','capacity_group','special_day_rule','roast_schedule_date'],
+    insert:['customer_order','order_item','order_capacity_allocation','order_creation_request','order_action_request','payment','refund','order_audit_event','capacity_group','special_day_rule','roast_schedule_date'],
+    delete:['special_day_rule','roast_schedule_date'],
     update:{special_day_rule:['capacity_per_block','day_keys','revision','saved_revision','updated_at','updated_by'],customer_order:['revision','status','final_total_cents','completed_at','updated_at','cancelled_at','cancellation_total_cents','roast_block_needed_reason'],payment:['amount_cents','status'],booking_settings:['block_minutes','revision','updated_at','updated_by'],capacity_group:['name','capacity_per_block','archived','revision','updated_at','updated_by']},
     execute:['lock_order_creation_sources(uuid[],uuid)','apply_native_order_edit(uuid,integer,jsonb,jsonb,jsonb)',pickupRoutine],
   },

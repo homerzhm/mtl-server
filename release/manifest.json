@@ -1,8 +1,10 @@
 {
   "version": 1,
   "components": [
+    "schema",
     "functions"
   ],
+  "schemaMaintenance": "022-roast-schedule-date-schema",
   "migrations": [
     {
       "id": "001-order-integrity",
@@ -92,7 +94,7 @@
       "file": "migrations/deploy-order-slip-schema.mjs",
       "mode": "maintenance",
       "idempotent": true,
-      "procedure": "docs/order-slip-tasks.md",
+      "procedure": "docs/order-slip-schema-release.md",
       "verify": "migrations/verify-order-slip-schema.sql"
     },
     {
@@ -138,6 +140,20 @@
       "file": "migrations/grant-order-pickup-guard-context.sql",
       "mode": "transaction",
       "verify": "migrations/verify-order-pickup-guard-context.sql"
+    },
+    {
+      "id": "022-roast-schedule-date-schema",
+      "file": "migrations/deploy-roast-schedule-date-schema.mjs",
+      "mode": "maintenance",
+      "idempotent": true,
+      "procedure": "docs/roast-schedule-dates.md",
+      "verify": "migrations/verify-roast-schedule-date-schema.sql"
+    },
+    {
+      "id": "023-roast-schedule-dates",
+      "file": "migrations/roast-schedule-dates.sql",
+      "mode": "transaction",
+      "verify": "migrations/verify-roast-schedule-dates.sql"
     }
   ],
   "checks": [

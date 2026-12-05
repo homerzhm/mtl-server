@@ -82,9 +82,9 @@ export class OrderEditService {
       const subtotal=lines.reduce((n,i)=>n+i.quantity*i.unit_price_cents,0);
       if(!integer(subtotal)||subtotal<order.discount_cents) throw new HttpsError('invalid-argument','ORDER_EDIT_INVALID');
       for(const line of lines) if(line.capacity_group_id) required.set(line.capacity_group_id,(required.get(line.capacity_group_id)??0)+line.quantity);
-      const settings=(await db.query("SELECT * FROM booking_settings WHERE id='default'")).rows[0];
-      if(!settings||settings.revision!==input.expectedSettingsRevision) throw new HttpsError('failed-precondition','BOOKING_CONFIGURATION_CHANGED');
       const pickup=localParts(new Date(input.scheduledFor));
+      const settings=(await db.query("SELECT revision,public.effective_roast_blocks(block_minutes,$1) AS block_minutes FROM booking_settings WHERE id='default'",[pickup.day])).rows[0];
+      if(!settings||settings.revision!==input.expectedSettingsRevision) throw new HttpsError('failed-precondition','BOOKING_CONFIGURATION_CHANGED');
       const groups=(await db.query('SELECT *,public.effective_block_capacity(id,$2,capacity_per_block) AS effective_capacity FROM capacity_group WHERE id=ANY($1::uuid[])',[Array.from(required.keys()),pickup.day])).rows;
       if(input.expectedGroups.length!==required.size||input.expectedGroups.some(g=>!required.has(g.id))) throw new HttpsError('invalid-argument','ORDER_EDIT_INVALID');
       const samePickup=order.scheduled_for?.getTime()===Date.parse(input.scheduledFor);

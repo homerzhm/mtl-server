@@ -26,7 +26,7 @@ export class OrderCreationService {
         throw new HttpsError('permission-denied','ORDER_PRICE_OVERRIDE_ADMIN');
       const pickup=validateTiming(input,this.now());
       await lockCapacity(db);
-      const settings=(await db.query("SELECT block_minutes,revision FROM booking_settings WHERE id='default'")).rows[0];
+      const settings=(await db.query("SELECT public.effective_roast_blocks(block_minutes,$1) AS block_minutes,revision FROM booking_settings WHERE id='default'",[pickup.day])).rows[0];
       if(!input.autoAssignRoastBlock&&(!settings||settings.revision!==input.expectedSettingsRevision)) throw new HttpsError('failed-precondition','BOOKING_CONFIGURATION_CHANGED');
       // The narrowly granted helper takes row locks without granting table UPDATE.
       await db.query('SELECT public.lock_order_creation_sources($1::uuid[], $2::uuid)',

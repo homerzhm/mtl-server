@@ -29,7 +29,7 @@ before(async()=>{
   const token=`${encode({alg:'none'})}.${encode({sub:actor.uid,aud:'demo-mtl',iss:'https://securetoken.google.com/demo-mtl',staff:true,firebase:{sign_in_provider:'google.com'},iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600})}.`;
   const r=await fetch('http://127.0.0.1:9399/v1/projects/demo-mtl/locations/northamerica-northeast1/services/restaurant/connectors/staff-admin:executeQuery',{method:'POST',headers:{'Content-Type':'application/json','x-firebase-auth-token':token},body:JSON.stringify({operationName:'ListOrders',variables:{}})});
   const result=await r.json();assert.equal(!result.errors?.length,true,JSON.stringify(result));
-  for(const migration of ['order-integrity.sql','order-paid-status.sql','order-capacity-booking.sql','order-actions.sql','payment-edits.sql','order-edits.sql','special-day-capacity.sql','mark-paid-with-balance.sql','historical-order-import.sql','automatic-roast-booking.sql','order-edit-price-override.sql'])await pool.query(await readFile(new URL(`../../../migrations/${migration}`,import.meta.url),'utf8'));
+  for(const migration of ['order-integrity.sql','order-paid-status.sql','order-capacity-booking.sql','order-actions.sql','payment-edits.sql','order-edits.sql','special-day-capacity.sql','mark-paid-with-balance.sql','historical-order-import.sql','automatic-roast-booking.sql','order-edit-price-override.sql','roast-schedule-dates.sql'])await pool.query(await readFile(new URL(`../../../migrations/${migration}`,import.meta.url),'utf8'));
   await pool.query(await readFile(new URL('../../../migrations/mark-paid-with-balance.sql',import.meta.url),'utf8')); // Repeatable upgrade.
   // Existing trigger owners can differ from the operator creating the pickup context.
   await pool.query(`CREATE ROLE pickup_guard_owner;
@@ -692,6 +692,7 @@ test('database guards reject allocation bypasses and migration preserves explici
   await pool.query(await readFile(new URL('../../../migrations/special-day-capacity.sql',import.meta.url),'utf8'));
   await pool.query(await readFile(new URL('../../../migrations/automatic-roast-booking.sql',import.meta.url),'utf8'));
   await pool.query(await readFile(new URL('../../../migrations/order-edit-price-override.sql',import.meta.url),'utf8'));
+  await pool.query(await readFile(new URL('../../../migrations/roast-schedule-dates.sql',import.meta.url),'utf8'));
   assert.deepEqual(await settings(),before);assert.deepEqual((await pool.query('SELECT * FROM capacity_group WHERE id=$1',[belly])).rows[0],group);
 });
 
@@ -959,6 +960,7 @@ test('edit migration removes inherited SQL Connect private context and routine g
   await pool.query(await readFile(new URL('../../../migrations/special-day-capacity.sql',import.meta.url),'utf8'));
   await pool.query(await readFile(new URL('../../../migrations/automatic-roast-booking.sql',import.meta.url),'utf8'));
   await pool.query(await readFile(new URL('../../../migrations/order-edit-price-override.sql',import.meta.url),'utf8'));
+  await pool.query(await readFile(new URL('../../../migrations/roast-schedule-dates.sql',import.meta.url),'utf8'));
   for(const role of ['firebasereader_restaurant_public','firebasewriter_restaurant_public']) {
     const result=(await pool.query(`SELECT
       has_table_privilege($1,'native_order_edit_context','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') context,
@@ -1354,4 +1356,74 @@ test('automatic booking, assignment and admin override are atomic and preserve t
   assert.equal(events[0].changes.after.roastBlockNeededReason,'BLOCK_STARTED');
   assert.deepEqual(events[0].changes.after.allocations,[]);
   assert.equal((await query('ListOrderPayments',{id:late.id})).payments.length,1);
+});
+
+test('six-block dates change availability and matching with guarded removal', async()=>{
+  const day='2031-07-12', regularDay='2031-07-13';
+  const {group,p}=await isolatedEditOrder(day,1,4);
+  const automatic=(scheduledFor)=>{
+    const {allocations,expectedGroups,expectedSettingsRevision,...request}=input();
+    return {...request,items:request.items.map(item=>({...item,productId:p})),scheduledFor,autoAssignRoastBlock:true};
+  };
+  const block=async(orderId)=>(await pool.query(
+    'SELECT block_minute FROM order_capacity_allocation WHERE order_id=$1',[orderId])).rows[0]?.block_minute;
+  const dateList=()=>configuration.change(admin,{action:'LIST_ROAST_DATES'});
+  const change=(enabled,expectedRevision)=>({action:'SET_ROAST_DATE',day,enabled,expectedRevision});
+
+  const initial=await dateList();
+  await assert.rejects(configuration.change(actor,change(true,initial.revision)),{code:'permission-denied'});
+  // 01:00 UTC on July 13 is 9:00 PM July 12 in Toronto.
+  const original=automatic(regularDay+'T01:00:00Z');
+  await service.create(actor,original);
+  assert.equal(await block(original.id),1080);
+  const enabled=await configuration.change(admin,change(true,initial.revision));
+  assert.ok(enabled.days.includes(day));
+  await assert.rejects(configuration.change(admin,change(false,initial.revision)),{code:'aborted'});
+  assert.deepEqual((await availabilityService.get(actor,{day})).settings.blockMinutes,[540,660,780,930,1080,1260]);
+  assert.deepEqual((await availabilityService.get(actor,{day:regularDay})).settings.blockMinutes,[660,780,930,1080]);
+  assert.equal(await block(original.id),1080);
+  await configuration.change(admin,{action:'CREATE_SPECIAL_DAY',id:randomUUID(),groupId:group,dayKeys:[712],capacityPerBlock:2});
+  const withLimit=await dateList();
+  let offset=0,earlyBlock;
+  do {
+    const page=await availabilityService.get(actor,{day,offset});
+    earlyBlock=page.blocks.find(b=>b.groupId===group&&b.blockMinute===540);
+    offset=page.nextOffset;
+  } while (!earlyBlock&&offset!==null);
+  assert.equal(earlyBlock?.capacity,2);
+  const started=automatic(day+'T14:00:00Z');
+  await new OrderCreationService(pool,()=>new Date(day+'T13:15:00Z')).create(actor,started);
+  assert.equal((await pool.query('SELECT roast_block_needed_reason FROM customer_order WHERE id=$1',[started.id])).rows[0].roast_block_needed_reason,'BLOCK_STARTED');
+  for(const [time,expected] of [[day+'T12:00:00Z',540],[regularDay+'T00:45:00Z',1080],
+    [regularDay+'T01:00:00Z',1260],[regularDay+'T12:00:00Z',660]]) {
+    const request=automatic(time);
+    await service.create(actor,request);
+    assert.equal(await block(request.id),expected);
+  }
+  const manual=automatic(day+'T13:00:00Z');
+  const {autoAssignRoastBlock,...explicit}=manual;
+  await service.create(actor,{...explicit,expectedSettingsRevision:withLimit.revision,
+    expectedGroups:[{id:group,expectedRevision:0}],allocations:[{groupId:group,blockMinute:540,quantity:1}]});
+  assert.equal(await block(manual.id),540);
+  const edits=new OrderEditService(pool,()=>new Date('2030-01-01'));
+  const move=await editInput(manual.id,{scheduledFor:regularDay+'T14:15:00Z'});
+  await assert.rejects(edits.edit(actor,move),{code:'invalid-argument'});
+  move.scheduledFor=regularDay+'T15:15:00Z';
+  move.allocations[0].blockMinute=660;
+  await edits.edit(actor,move);
+  assert.equal(await block(manual.id),660);
+  await service.create(actor,{...explicit,id:randomUUID(),items:explicit.items.map(item=>({...item,id:randomUUID()})),
+    expectedSettingsRevision:withLimit.revision,expectedGroups:[{id:group,expectedRevision:0}],
+    allocations:[{groupId:group,blockMinute:540,quantity:1}]});
+  const full=automatic(day+'T12:30:00Z');
+  await service.create(actor,full);
+  assert.equal((await pool.query('SELECT roast_block_needed_reason FROM customer_order WHERE id=$1',[full.id])).rows[0].roast_block_needed_reason,'BLOCK_FULL');
+  await assert.rejects(service.create(actor,automatic(day+'T11:45:00Z')),{code:'failed-precondition'});
+  await assert.rejects(configuration.change(admin,change(false,withLimit.revision)),
+    {code:'failed-precondition',message:'BOOKING_BLOCK_IN_USE'});
+  await pool.query(`UPDATE customer_order SET status='CANCELLED',cancelled_at=now(),cancellation_total_cents=0
+    WHERE id IN (SELECT order_id FROM order_capacity_allocation WHERE pickup_day=$1 AND block_minute IN (540,1260))`,[day]);
+  assert.ok(!(await configuration.change(admin,change(false,withLimit.revision))).days.includes(day));
+  assert.deepEqual((await availabilityService.get(actor,{day})).settings.blockMinutes,[660,780,930,1080]);
+  assert.equal(await block(original.id),1080);
 });

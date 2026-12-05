@@ -100,3 +100,9 @@ type SpecialDayRule @table @index(fields: ["groupId", "savedRevision"]) {
   updatedAt: Timestamp!
   updatedBy: String!
 }
+
+
+# One-off Toronto calendar dates. Access is through the booking callable.
+type RoastScheduleDate @table(key: ["day"]) {
+  day: Date!
+}

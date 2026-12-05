@@ -25,7 +25,7 @@ export async function assignRoastBlock(
   if (!['CONFIRMED','PAID'].includes(order.status) || !order.roast_block_needed_reason || !order.scheduled_for)
     throw new HttpsError('failed-precondition','ORDER_LOCKED');
   const {day}=localParts(order.scheduled_for);
-  const settings=(await db.query("SELECT block_minutes FROM booking_settings WHERE id='default'")).rows[0];
+  const settings=(await db.query("SELECT public.effective_roast_blocks(block_minutes,$1) AS block_minutes FROM booking_settings WHERE id='default'",[day])).rows[0];
   const groups=(await db.query(`SELECT i.capacity_group_id AS id,sum(i.quantity)::bigint AS quantity,g.archived,
     public.effective_block_capacity(g.id,$2,g.capacity_per_block) AS capacity
     FROM order_item i JOIN capacity_group g ON g.id=i.capacity_group_id

@@ -23,6 +23,14 @@ test('Toronto clock crosses DST and rejects elapsed blocks and non-quarter picku
   assert.throws(()=>validateTiming({...input(),scheduledFor:'2030-06-01T18:01:00Z'},new Date('2030-05-01')));
 });
 
+test('explicit bookings keep their original pickup window and allocation timing',()=>{
+  const now=new Date('2030-05-01T00:00:00Z');
+  assert.doesNotThrow(()=>validateTiming({...input(),scheduledFor:'2030-06-01T11:45:00Z',allocations:[]},now));
+  const allocation={groupId:lechon,blockMinute:660,quantity:1};
+  assert.throws(()=>validateTiming({...input(),scheduledFor:'2030-06-01T12:00:00Z',allocations:[allocation]},now),
+    {code:'failed-precondition',message:'PICKUP_EXPIRED'});
+});
+
 test('order actions validate exact positive Int32 cents, revisions and request identity', async()=>{
   const {validateAction}=await import('../../lib/orders/actions.js');
   const v={requestId:randomUUID(),id:randomUUID(),expectedRevision:0,action:'PAYMENT',amountCents:2147483647};

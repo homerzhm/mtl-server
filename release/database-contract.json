@@ -282,11 +282,27 @@
     },
     {
       "table_name": "customer_order",
+      "column_name": "price_override_cents",
+      "data_type": "integer",
+      "udt_name": "int4",
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "customer_order",
       "column_name": "revision",
       "data_type": "integer",
       "udt_name": "int4",
       "is_nullable": "NO",
       "column_default": "0"
+    },
+    {
+      "table_name": "customer_order",
+      "column_name": "roast_block_needed_reason",
+      "data_type": "text",
+      "udt_name": "text",
+      "is_nullable": "YES",
+      "column_default": null
     },
     {
       "table_name": "customer_order",
@@ -318,22 +334,6 @@
       "data_type": "timestamp with time zone",
       "udt_name": "timestamptz",
       "is_nullable": "NO",
-      "column_default": null
-    },
-    {
-      "table_name": "customer_order",
-      "column_name": "roast_block_needed_reason",
-      "data_type": "text",
-      "udt_name": "text",
-      "is_nullable": "YES",
-      "column_default": null
-    },
-    {
-      "table_name": "customer_order",
-      "column_name": "price_override_cents",
-      "data_type": "integer",
-      "udt_name": "int4",
-      "is_nullable": "YES",
       "column_default": null
     },
     {
@@ -1121,6 +1121,14 @@
       "column_default": null
     },
     {
+      "table_name": "roast_schedule_date",
+      "column_name": "day",
+      "data_type": "date",
+      "udt_name": "date",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
       "table_name": "special_day_rule",
       "column_name": "id",
       "data_type": "uuid",
@@ -1535,6 +1543,13 @@
     },
     {
       "table_name": "customer_order",
+      "name": "customer_order_assignment_check",
+      "contype": "c",
+      "definition": "CHECK ((((roast_block_needed_reason IS NULL) OR (booking_managed AND (scheduled_for IS NOT NULL) AND (roast_block_needed_reason = ANY (ARRAY['NO_BLOCK'::text, 'BLOCK_STARTED'::text, 'BLOCK_FULL'::text])))) AND ((price_override_cents IS NULL) OR ((price_override_cents >= 0) AND (NOT (final_total_cents IS DISTINCT FROM price_override_cents))))))",
+      "convalidated": true
+    },
+    {
+      "table_name": "customer_order",
       "name": "customer_order_booking_managed_not_null",
       "contype": "n",
       "definition": "NOT NULL booking_managed",
@@ -1640,16 +1655,16 @@
     },
     {
       "table_name": "customer_order",
-      "name": "order_capacity_totals",
+      "name": "order_capacity_assignment_change",
       "contype": "t",
       "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
       "convalidated": true
     },
     {
       "table_name": "customer_order",
-      "name": "customer_order_assignment_check",
-      "contype": "c",
-      "definition": "CHECK ((((roast_block_needed_reason IS NULL) OR (booking_managed AND (scheduled_for IS NOT NULL) AND (roast_block_needed_reason = ANY (ARRAY['NO_BLOCK'::text, 'BLOCK_STARTED'::text, 'BLOCK_FULL'::text])))) AND ((price_override_cents IS NULL) OR ((price_override_cents >= 0) AND (NOT (final_total_cents IS DISTINCT FROM price_override_cents))))))",
+      "name": "order_capacity_totals",
+      "contype": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
       "convalidated": true
     },
     {
@@ -2468,6 +2483,20 @@
       "convalidated": true
     },
     {
+      "table_name": "roast_schedule_date",
+      "name": "roast_schedule_date_day_not_null",
+      "contype": "n",
+      "definition": "NOT NULL day",
+      "convalidated": true
+    },
+    {
+      "table_name": "roast_schedule_date",
+      "name": "roast_schedule_date_pkey",
+      "contype": "p",
+      "definition": "PRIMARY KEY (day)",
+      "convalidated": true
+    },
+    {
       "table_name": "special_day_rule",
       "name": "special_day_rule_capacity_per_block_not_null",
       "contype": "n",
@@ -2919,6 +2948,11 @@
       "definition": "CREATE UNIQUE INDEX report_entry_change_pkey ON public.report_entry_change USING btree (id)"
     },
     {
+      "table_name": "roast_schedule_date",
+      "name": "roast_schedule_date_pkey",
+      "definition": "CREATE UNIQUE INDEX roast_schedule_date_pkey ON public.roast_schedule_date USING btree (day)"
+    },
+    {
       "table_name": "special_day_rule",
       "name": "special_day_rule_groupId_idx",
       "definition": "CREATE INDEX \"special_day_rule_groupId_idx\" ON public.special_day_rule USING btree (group_id)"
@@ -3026,6 +3060,12 @@
     },
     {
       "table_name": "customer_order",
+      "name": "order_capacity_assignment_change",
+      "tgenabled": "O",
+      "definition": "CREATE CONSTRAINT TRIGGER order_capacity_assignment_change AFTER UPDATE OF roast_block_needed_reason ON public.customer_order DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.roast_block_needed_reason IS DISTINCT FROM new.roast_block_needed_reason)) EXECUTE FUNCTION check_order_capacity_totals()"
+    },
+    {
+      "table_name": "customer_order",
       "name": "order_capacity_totals",
       "tgenabled": "O",
       "definition": "CREATE CONSTRAINT TRIGGER order_capacity_totals AFTER INSERT ON public.customer_order DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_order_capacity_totals()"
@@ -3035,12 +3075,6 @@
       "name": "order_identity_immutable",
       "tgenabled": "O",
       "definition": "CREATE TRIGGER order_identity_immutable BEFORE UPDATE ON public.customer_order FOR EACH ROW EXECUTE FUNCTION preserve_order_identity()"
-    },
-    {
-      "table_name": "customer_order",
-      "name": "order_capacity_assignment_change",
-      "tgenabled": "O",
-      "definition": "CREATE CONSTRAINT TRIGGER order_capacity_assignment_change AFTER UPDATE OF roast_block_needed_reason ON public.customer_order DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.roast_block_needed_reason IS DISTINCT FROM new.roast_block_needed_reason)) EXECUTE FUNCTION check_order_capacity_totals()"
     },
     {
       "table_name": "order_audit_event",
@@ -3121,6 +3155,18 @@
       "definition": "CREATE TRIGGER product_capacity_group_guard BEFORE INSERT OR UPDATE ON public.product FOR EACH ROW EXECUTE FUNCTION guard_product_capacity_group()"
     },
     {
+      "table_name": "roast_schedule_date",
+      "name": "booking_capacity_lock",
+      "tgenabled": "O",
+      "definition": "CREATE TRIGGER booking_capacity_lock BEFORE INSERT OR DELETE OR UPDATE ON public.roast_schedule_date FOR EACH STATEMENT EXECUTE FUNCTION lock_booking_capacity()"
+    },
+    {
+      "table_name": "roast_schedule_date",
+      "name": "roast_schedule_date_guard",
+      "tgenabled": "O",
+      "definition": "CREATE TRIGGER roast_schedule_date_guard BEFORE INSERT OR DELETE OR UPDATE ON public.roast_schedule_date FOR EACH ROW EXECUTE FUNCTION guard_roast_schedule_date()"
+    },
+    {
       "table_name": "special_day_rule",
       "name": "booking_capacity_lock",
       "tgenabled": "O",
@@ -3135,7 +3181,7 @@
       "config": [
         "search_path=pg_catalog, public"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.apply_native_order_edit(target uuid, expected_revision integer, header jsonb, lines jsonb, allocations jsonb)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\nDECLARE parent public.customer_order; line jsonb; allocation jsonb; total bigint; override_cents integer;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended('booking-capacity',0));\n  SELECT * INTO parent FROM public.customer_order WHERE id=target FOR UPDATE;\n  IF parent.id IS NULL OR parent.revision<>expected_revision THEN RAISE EXCEPTION 'ORDER_CONFLICT'; END IF;\n  IF parent.status NOT IN ('CONFIRMED','PAID') THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;\n  SELECT sum((v->>'quantity')::bigint*(v->>'unit_price_cents')::bigint) INTO total FROM jsonb_array_elements(lines) v;\n  IF jsonb_array_length(lines)=0 OR total IS DISTINCT FROM (header->>'subtotal_cents')::bigint\n    OR total<parent.discount_cents OR total>2147483647 THEN RAISE EXCEPTION 'ORDER_EDIT_INVALID'; END IF;\n  IF header->>'roast_block_needed_reason' IS NULL AND EXISTS(SELECT 1 FROM (\n    SELECT v->>'capacity_group_id' id,sum((v->>'quantity')::bigint) n FROM jsonb_array_elements(lines) v\n      WHERE v->>'capacity_group_id' IS NOT NULL GROUP BY 1) i\n    FULL JOIN (SELECT v->>'groupId' id,sum((v->>'quantity')::bigint) n FROM jsonb_array_elements(allocations) v GROUP BY 1) a USING(id)\n    WHERE i.n IS DISTINCT FROM a.n) THEN RAISE EXCEPTION 'GROUP_ALLOCATION_INVALID'; END IF;\n  override_cents:=CASE WHEN header ? 'price_override_cents' THEN (header->>'price_override_cents')::integer\n    ELSE parent.price_override_cents END;\n  INSERT INTO public.native_order_edit_context VALUES(pg_backend_pid(),txid_current(),target);\n  UPDATE public.customer_order SET revision=revision+1,updated_at=now(),\n    scheduled_for=(header->>'scheduled_for')::timestamptz,client_id=(header->>'client_id')::uuid,\n    contact_phone_number=header->>'contact_phone_number',notes=header->>'notes',\n    subtotal_cents=(header->>'subtotal_cents')::integer,item_count=jsonb_array_length(lines),\n    roast_block_needed_reason=header->>'roast_block_needed_reason',\n    price_override_cents=override_cents,\n    final_total_cents=COALESCE(override_cents,(header->>'final_total_cents')::integer),status=header->>'status',booking_managed=true WHERE id=target;\n  DELETE FROM public.order_capacity_allocation WHERE order_id=target;\n  DELETE FROM public.order_item WHERE order_id=target AND id NOT IN (SELECT (v->>'id')::uuid FROM jsonb_array_elements(lines) v);\n  FOR line IN SELECT * FROM jsonb_array_elements(lines) LOOP\n    IF EXISTS(SELECT 1 FROM public.order_item WHERE id=(line->>'id')::uuid AND order_id=target) THEN\n      UPDATE public.order_item SET quantity=(line->>'quantity')::integer WHERE id=(line->>'id')::uuid AND order_id=target;\n    ELSE\n      INSERT INTO public.order_item(id,order_id,product_id,product_name,catalog_unit_price_cents,unit_price_cents,quantity,\n        capacity_group_id,capacity_group_name_snapshot,notes,created_at)\n        VALUES((line->>'id')::uuid,target,(line->>'product_id')::uuid,line->>'product_name',\n          (line->>'catalog_unit_price_cents')::integer,(line->>'unit_price_cents')::integer,(line->>'quantity')::integer,\n          (line->>'capacity_group_id')::uuid,line->>'capacity_group_name_snapshot',line->>'notes',now());\n    END IF;\n  END LOOP;\n  FOR allocation IN SELECT * FROM jsonb_array_elements(allocations) LOOP\n    INSERT INTO public.order_capacity_allocation(id,order_id,pickup_day,group_id,block_minute,quantity)\n      VALUES(gen_random_uuid(),target,((header->>'scheduled_for')::timestamptz AT TIME ZONE 'America/Toronto')::date,\n        (allocation->>'groupId')::uuid,(allocation->>'blockMinute')::integer,(allocation->>'quantity')::integer);\n  END LOOP;\n  IF (SELECT sum(quantity::bigint*unit_price_cents) FROM public.order_item WHERE order_id=target) IS DISTINCT FROM total\n    OR (SELECT count(*) FROM public.order_item WHERE order_id=target)<>jsonb_array_length(lines) THEN\n    RAISE EXCEPTION 'ORDER_EDIT_INVALID';\n  END IF;\n  DELETE FROM public.native_order_edit_context WHERE backend_pid=pg_backend_pid() AND transaction_id=txid_current() AND order_id=target;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.apply_native_order_edit(target uuid, expected_revision integer, header jsonb, lines jsonb, allocations jsonb)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\nDECLARE parent public.customer_order; line jsonb; allocation jsonb; total bigint; override_cents integer;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended('booking-capacity',0));\n  SELECT * INTO parent FROM public.customer_order WHERE id=target FOR UPDATE;\n  IF parent.id IS NULL OR parent.revision<>expected_revision THEN RAISE EXCEPTION 'ORDER_CONFLICT'; END IF;\n  IF parent.status NOT IN ('CONFIRMED','PAID') THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;\n  SELECT sum((v->>'quantity')::bigint*(v->>'unit_price_cents')::bigint) INTO total FROM jsonb_array_elements(lines) v;\n  IF jsonb_array_length(lines)=0 OR total IS DISTINCT FROM (header->>'subtotal_cents')::bigint\n    OR total<parent.discount_cents OR total>2147483647 THEN RAISE EXCEPTION 'ORDER_EDIT_INVALID'; END IF;\n  IF header->>'roast_block_needed_reason' IS NULL AND EXISTS(SELECT 1 FROM (\n    SELECT v->>'capacity_group_id' id,sum((v->>'quantity')::bigint) n FROM jsonb_array_elements(lines) v\n      WHERE v->>'capacity_group_id' IS NOT NULL GROUP BY 1) i\n    FULL JOIN (SELECT v->>'groupId' id,sum((v->>'quantity')::bigint) n FROM jsonb_array_elements(allocations) v GROUP BY 1) a USING(id)\n    WHERE i.n IS DISTINCT FROM a.n) THEN RAISE EXCEPTION 'GROUP_ALLOCATION_INVALID'; END IF;\n  override_cents:=CASE WHEN header ? 'price_override_cents' THEN (header->>'price_override_cents')::integer\n    ELSE parent.price_override_cents END;\n  IF EXISTS(SELECT 1 FROM jsonb_array_elements(allocations) v\n    WHERE NOT EXISTS(SELECT 1 FROM booking_settings s WHERE s.id='default'\n      AND (v->>'blockMinute')::integer=ANY(public.effective_roast_blocks(s.block_minutes,\n        ((header->>'scheduled_for')::timestamptz AT TIME ZONE 'America/Toronto')::date)))\n    AND NOT (parent.scheduled_for IS NOT DISTINCT FROM (header->>'scheduled_for')::timestamptz\n      AND EXISTS(SELECT 1 FROM order_capacity_allocation saved WHERE saved.order_id=target\n        AND saved.group_id=(v->>'groupId')::uuid AND saved.block_minute=(v->>'blockMinute')::integer\n        AND saved.quantity>=(v->>'quantity')::integer))) THEN\n    RAISE EXCEPTION 'GROUP_ALLOCATION_INVALID';\n  END IF;\n  INSERT INTO public.native_order_edit_context VALUES(pg_backend_pid(),txid_current(),target);\n  UPDATE public.customer_order SET revision=revision+1,updated_at=now(),\n    scheduled_for=(header->>'scheduled_for')::timestamptz,client_id=(header->>'client_id')::uuid,\n    contact_phone_number=header->>'contact_phone_number',notes=header->>'notes',\n    subtotal_cents=(header->>'subtotal_cents')::integer,item_count=jsonb_array_length(lines),\n    roast_block_needed_reason=header->>'roast_block_needed_reason',\n    price_override_cents=override_cents,\n    final_total_cents=COALESCE(override_cents,(header->>'final_total_cents')::integer),status=header->>'status',booking_managed=true WHERE id=target;\n  DELETE FROM public.order_capacity_allocation WHERE order_id=target;\n  DELETE FROM public.order_item WHERE order_id=target AND id NOT IN (SELECT (v->>'id')::uuid FROM jsonb_array_elements(lines) v);\n  FOR line IN SELECT * FROM jsonb_array_elements(lines) LOOP\n    IF EXISTS(SELECT 1 FROM public.order_item WHERE id=(line->>'id')::uuid AND order_id=target) THEN\n      UPDATE public.order_item SET quantity=(line->>'quantity')::integer WHERE id=(line->>'id')::uuid AND order_id=target;\n    ELSE\n      INSERT INTO public.order_item(id,order_id,product_id,product_name,catalog_unit_price_cents,unit_price_cents,quantity,\n        capacity_group_id,capacity_group_name_snapshot,notes,created_at)\n        VALUES((line->>'id')::uuid,target,(line->>'product_id')::uuid,line->>'product_name',\n          (line->>'catalog_unit_price_cents')::integer,(line->>'unit_price_cents')::integer,(line->>'quantity')::integer,\n          (line->>'capacity_group_id')::uuid,line->>'capacity_group_name_snapshot',line->>'notes',now());\n    END IF;\n  END LOOP;\n  FOR allocation IN SELECT * FROM jsonb_array_elements(allocations) LOOP\n    INSERT INTO public.order_capacity_allocation(id,order_id,pickup_day,group_id,block_minute,quantity)\n      VALUES(gen_random_uuid(),target,((header->>'scheduled_for')::timestamptz AT TIME ZONE 'America/Toronto')::date,\n        (allocation->>'groupId')::uuid,(allocation->>'blockMinute')::integer,(allocation->>'quantity')::integer);\n  END LOOP;\n  IF (SELECT sum(quantity::bigint*unit_price_cents) FROM public.order_item WHERE order_id=target) IS DISTINCT FROM total\n    OR (SELECT count(*) FROM public.order_item WHERE order_id=target)<>jsonb_array_length(lines) THEN\n    RAISE EXCEPTION 'ORDER_EDIT_INVALID';\n  END IF;\n  DELETE FROM public.native_order_edit_context WHERE backend_pid=pg_backend_pid() AND transaction_id=txid_current() AND order_id=target;\nEND $function$\n"
     },
     {
       "name": "apply_native_order_pickup",
@@ -3165,13 +3211,22 @@
       "definition": "CREATE OR REPLACE FUNCTION public.effective_block_capacity(target uuid, pickup_day date, usual_limit integer)\n RETURNS integer\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\n  SELECT COALESCE(public.special_day_capacity(target,pickup_day),usual_limit)\n$function$\n"
     },
     {
+      "name": "effective_roast_blocks",
+      "args": "regular_minutes integer[], pickup_day date",
+      "security_definer": true,
+      "config": [
+        "search_path=pg_catalog, public"
+      ],
+      "definition": "CREATE OR REPLACE FUNCTION public.effective_roast_blocks(regular_minutes integer[], pickup_day date)\n RETURNS integer[]\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\n  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.roast_schedule_date r WHERE r.day=pickup_day)\n    THEN ARRAY(SELECT DISTINCT m FROM unnest(regular_minutes || ARRAY[540,1260]) m ORDER BY m)\n    ELSE regular_minutes END\n$function$\n"
+    },
+    {
       "name": "guard_booking_settings",
       "args": "",
       "security_definer": false,
       "config": [
         "search_path=pg_catalog, public, pg_temp"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.guard_booking_settings()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'BOOKING_SETTINGS_REQUIRED'; END IF;\n  IF NEW.id<>'default' OR cardinality(NEW.block_minutes)=0 OR cardinality(NEW.block_minutes)>96\n    OR array_ndims(NEW.block_minutes)<>1\n    OR EXISTS(SELECT 1 FROM unnest(NEW.block_minutes) m WHERE m IS NULL OR m<0 OR m>1439 OR m%15<>0)\n    OR (SELECT count(DISTINCT m) FROM unnest(NEW.block_minutes) m)<>cardinality(NEW.block_minutes)\n    OR NEW.revision<0 THEN RAISE EXCEPTION 'BOOKING_CONFIGURATION_INVALID'; END IF;\n  IF TG_OP='UPDATE' THEN\n    IF NEW.id<>OLD.id OR NEW.revision<>OLD.revision+1 THEN RAISE EXCEPTION 'BOOKING_CONFIGURATION_CONFLICT'; END IF;\n    IF EXISTS(SELECT 1 FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n      WHERE o.status<>'CANCELLED' AND a.pickup_day>=(clock_timestamp() AT TIME ZONE 'America/Toronto')::date\n        AND NOT(a.block_minute=ANY(NEW.block_minutes))) THEN RAISE EXCEPTION 'BOOKING_BLOCK_IN_USE'; END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_booking_settings()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'BOOKING_SETTINGS_REQUIRED'; END IF;\n  IF NEW.id<>'default' OR cardinality(NEW.block_minutes)=0 OR cardinality(NEW.block_minutes)>96\n    OR array_ndims(NEW.block_minutes)<>1\n    OR EXISTS(SELECT 1 FROM unnest(NEW.block_minutes) m WHERE m IS NULL OR m<0 OR m>1439 OR m%15<>0)\n    OR (SELECT count(DISTINCT m) FROM unnest(NEW.block_minutes) m)<>cardinality(NEW.block_minutes)\n    OR NEW.revision<0 THEN RAISE EXCEPTION 'BOOKING_CONFIGURATION_INVALID'; END IF;\n  IF TG_OP='UPDATE' THEN\n    IF NEW.id<>OLD.id OR NEW.revision<>OLD.revision+1 THEN RAISE EXCEPTION 'BOOKING_CONFIGURATION_CONFLICT'; END IF;\n    IF EXISTS(SELECT 1 FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n      WHERE o.status<>'CANCELLED' AND a.pickup_day>=(clock_timestamp() AT TIME ZONE 'America/Toronto')::date\n        AND NOT(a.block_minute=ANY(public.effective_roast_blocks(NEW.block_minutes,a.pickup_day)))) THEN RAISE EXCEPTION 'BOOKING_BLOCK_IN_USE'; END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n"
     },
     {
       "name": "guard_capacity_allocation",
@@ -3180,7 +3235,7 @@
       "config": [
         "search_path=pg_catalog, public, pg_temp"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.guard_capacity_allocation()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE parent customer_order; limit_value integer; used bigint;\nBEGIN\n  IF public.native_order_edit_allowed(CASE WHEN TG_OP='DELETE' THEN OLD.order_id ELSE NEW.order_id END) THEN\n    IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;\n  END IF;\n  IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'ALLOCATION_AWARE_EDIT_REQUIRED'; END IF;\n  SELECT * INTO parent FROM customer_order WHERE id=NEW.order_id;\n  IF NOT parent.booking_managed OR NEW.pickup_day IS DISTINCT FROM (parent.scheduled_for AT TIME ZONE 'America/Toronto')::date\n    OR NOT EXISTS(SELECT 1 FROM booking_settings WHERE id='default' AND NEW.block_minute=ANY(block_minutes))\n    OR NOT EXISTS(SELECT 1 FROM order_item WHERE order_id=NEW.order_id AND capacity_group_id=NEW.group_id)\n    THEN RAISE EXCEPTION 'GROUP_ALLOCATION_INVALID'; END IF;\n  SELECT public.effective_block_capacity(id,NEW.pickup_day,capacity_per_block) INTO limit_value FROM capacity_group WHERE id=NEW.group_id AND NOT archived;\n  IF limit_value IS NULL THEN RAISE EXCEPTION 'GROUP_UNAVAILABLE'; END IF;\n  SELECT COALESCE(sum(a.quantity),0) INTO used FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n    WHERE a.pickup_day=NEW.pickup_day AND a.group_id=NEW.group_id AND a.block_minute=NEW.block_minute AND o.status<>'CANCELLED';\n  IF parent.status<>'CANCELLED' AND used+NEW.quantity>limit_value THEN RAISE EXCEPTION 'GROUP_CAPACITY'; END IF;\n  RETURN NEW;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_capacity_allocation()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE parent customer_order; limit_value integer; used bigint;\nBEGIN\n  IF public.native_order_edit_allowed(CASE WHEN TG_OP='DELETE' THEN OLD.order_id ELSE NEW.order_id END) THEN\n    IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;\n  END IF;\n  IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'ALLOCATION_AWARE_EDIT_REQUIRED'; END IF;\n  SELECT * INTO parent FROM customer_order WHERE id=NEW.order_id;\n  IF NOT parent.booking_managed OR NEW.pickup_day IS DISTINCT FROM (parent.scheduled_for AT TIME ZONE 'America/Toronto')::date\n    OR NOT EXISTS(SELECT 1 FROM booking_settings WHERE id='default' AND NEW.block_minute=ANY(public.effective_roast_blocks(block_minutes,NEW.pickup_day)))\n    OR NOT EXISTS(SELECT 1 FROM order_item WHERE order_id=NEW.order_id AND capacity_group_id=NEW.group_id)\n    THEN RAISE EXCEPTION 'GROUP_ALLOCATION_INVALID'; END IF;\n  SELECT public.effective_block_capacity(id,NEW.pickup_day,capacity_per_block) INTO limit_value FROM capacity_group WHERE id=NEW.group_id AND NOT archived;\n  IF limit_value IS NULL THEN RAISE EXCEPTION 'GROUP_UNAVAILABLE'; END IF;\n  SELECT COALESCE(sum(a.quantity),0) INTO used FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n    WHERE a.pickup_day=NEW.pickup_day AND a.group_id=NEW.group_id AND a.block_minute=NEW.block_minute AND o.status<>'CANCELLED';\n  IF parent.status<>'CANCELLED' AND used+NEW.quantity>limit_value THEN RAISE EXCEPTION 'GROUP_CAPACITY'; END IF;\n  RETURN NEW;\nEND $function$\n"
     },
     {
       "name": "guard_capacity_group",
@@ -3237,6 +3292,15 @@
       "definition": "CREATE OR REPLACE FUNCTION public.guard_product_capacity_group()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF NEW.capacity_group_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM capacity_group WHERE id=NEW.capacity_group_id AND NOT archived)\n    THEN RAISE EXCEPTION 'GROUP_UNAVAILABLE'; END IF;\n  IF TG_OP='UPDATE' AND NEW.capacity_group_id IS DISTINCT FROM OLD.capacity_group_id AND NEW.revision<>OLD.revision+1\n    THEN RAISE EXCEPTION 'PRODUCT_CONFLICT'; END IF;\n  RETURN NEW;\nEND $function$\n"
     },
     {
+      "name": "guard_roast_schedule_date",
+      "args": "",
+      "security_definer": false,
+      "config": [
+        "search_path=pg_catalog, public, pg_temp"
+      ],
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_roast_schedule_date()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE target date := CASE WHEN TG_OP='INSERT' THEN NEW.day ELSE OLD.day END;\nBEGIN\n  IF TG_OP='UPDATE' OR NOT isfinite(target) OR target<(clock_timestamp() AT TIME ZONE 'America/Toronto')::date THEN\n    RAISE EXCEPTION 'BOOKING_CONFIGURATION_INVALID';\n  END IF;\n  IF TG_OP='INSERT' THEN RETURN NEW; END IF;\n  IF EXISTS(SELECT 1 FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n    WHERE a.pickup_day=target AND o.status<>'CANCELLED' AND a.block_minute IN (540,1260)\n    AND NOT EXISTS(SELECT 1 FROM booking_settings s WHERE s.id='default' AND a.block_minute=ANY(s.block_minutes))) THEN\n    RAISE EXCEPTION 'BOOKING_BLOCK_IN_USE';\n  END IF;\n  RETURN OLD;\nEND $function$\n"
+    },
+    {
       "name": "lock_booking_capacity",
       "args": "",
       "security_definer": false,
@@ -3277,7 +3341,7 @@
       "config": [
         "search_path=pg_catalog, public, pg_temp"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.protect_managed_booking()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF public.native_order_edit_allowed(NEW.id) THEN\n    IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;\n  END IF;\n  IF NOT OLD.booking_managed AND NEW.status IN ('CONFIRMED','PAID') AND NEW.status IS DISTINCT FROM OLD.status\n    AND EXISTS(SELECT 1 FROM order_item i JOIN product p ON p.id=i.product_id WHERE i.order_id=OLD.id\n      AND (i.capacity_group_id IS NOT NULL OR p.capacity_group_id IS NOT NULL)) THEN\n    RAISE EXCEPTION 'ALLOCATION_AWARE_REOPEN_REQUIRED' USING ERRCODE='23514';\n  END IF;\n  IF OLD.booking_managed AND (NEW.booking_managed IS DISTINCT FROM OLD.booking_managed OR NEW.scheduled_for IS DISTINCT FROM OLD.scheduled_for) THEN\n    RAISE EXCEPTION 'ALLOCATION_AWARE_EDIT_REQUIRED' USING ERRCODE='23514';\n  END IF;\n  IF OLD.booking_managed AND OLD.status='CANCELLED' AND NEW.status<>'CANCELLED' THEN\n    IF EXISTS(SELECT 1 FROM order_capacity_allocation a WHERE a.order_id=OLD.id\n      AND NOT EXISTS(SELECT 1 FROM booking_settings s WHERE s.id='default' AND a.block_minute=ANY(s.block_minutes)))\n      THEN RAISE EXCEPTION 'BOOKING_BLOCK_UNAVAILABLE' USING ERRCODE='23514'; END IF;\n    IF EXISTS(SELECT 1 FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n      JOIN capacity_group g ON g.id=a.group_id\n      WHERE (o.status<>'CANCELLED' OR o.id=OLD.id)\n        AND EXISTS(SELECT 1 FROM order_capacity_allocation own WHERE own.order_id=OLD.id\n          AND own.pickup_day=a.pickup_day AND own.group_id=a.group_id AND own.block_minute=a.block_minute)\n      GROUP BY a.pickup_day,a.group_id,a.block_minute,g.capacity_per_block HAVING sum(a.quantity)>public.effective_block_capacity(a.group_id,a.pickup_day,g.capacity_per_block))\n      THEN RAISE EXCEPTION 'GROUP_CAPACITY' USING ERRCODE='23514'; END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.protect_managed_booking()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF public.native_order_edit_allowed(NEW.id) THEN\n    IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;\n  END IF;\n  IF NOT OLD.booking_managed AND NEW.status IN ('CONFIRMED','PAID') AND NEW.status IS DISTINCT FROM OLD.status\n    AND EXISTS(SELECT 1 FROM order_item i JOIN product p ON p.id=i.product_id WHERE i.order_id=OLD.id\n      AND (i.capacity_group_id IS NOT NULL OR p.capacity_group_id IS NOT NULL)) THEN\n    RAISE EXCEPTION 'ALLOCATION_AWARE_REOPEN_REQUIRED' USING ERRCODE='23514';\n  END IF;\n  IF OLD.booking_managed AND (NEW.booking_managed IS DISTINCT FROM OLD.booking_managed OR NEW.scheduled_for IS DISTINCT FROM OLD.scheduled_for) THEN\n    RAISE EXCEPTION 'ALLOCATION_AWARE_EDIT_REQUIRED' USING ERRCODE='23514';\n  END IF;\n  IF OLD.booking_managed AND OLD.status='CANCELLED' AND NEW.status<>'CANCELLED' THEN\n    IF EXISTS(SELECT 1 FROM order_capacity_allocation a WHERE a.order_id=OLD.id\n      AND NOT EXISTS(SELECT 1 FROM booking_settings s WHERE s.id='default' AND a.block_minute=ANY(public.effective_roast_blocks(s.block_minutes,a.pickup_day))))\n      THEN RAISE EXCEPTION 'BOOKING_BLOCK_UNAVAILABLE' USING ERRCODE='23514'; END IF;\n    IF EXISTS(SELECT 1 FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n      JOIN capacity_group g ON g.id=a.group_id\n      WHERE (o.status<>'CANCELLED' OR o.id=OLD.id)\n        AND EXISTS(SELECT 1 FROM order_capacity_allocation own WHERE own.order_id=OLD.id\n          AND own.pickup_day=a.pickup_day AND own.group_id=a.group_id AND own.block_minute=a.block_minute)\n      GROUP BY a.pickup_day,a.group_id,a.block_minute,g.capacity_per_block HAVING sum(a.quantity)>public.effective_block_capacity(a.group_id,a.pickup_day,g.capacity_per_block))\n      THEN RAISE EXCEPTION 'GROUP_CAPACITY' USING ERRCODE='23514'; END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n"
     },
     {
       "name": "protect_managed_item_totals",
