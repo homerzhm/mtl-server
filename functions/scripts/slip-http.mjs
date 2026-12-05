@@ -14,7 +14,7 @@ async function post(url, data, token) {
     body: JSON.stringify(data),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(`Local request failed (${response.status})`, {cause: response.status});
+  if (!response.ok) throw new Error(result.error?.message ?? `Local request failed (${response.status})`, {cause: response.status});
   return result;
 }
 

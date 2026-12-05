@@ -8,6 +8,7 @@ export type JsonGeneration = {
   schema: {name: string; definition: object};
   maxOutputTokens: number;
   signal: AbortSignal;
+  onOutputText?: (text: string) => void;
 };
 
 export interface ModelClient {

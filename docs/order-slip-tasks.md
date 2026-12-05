@@ -25,13 +25,13 @@ After a separately authorized Development release, submit a synthetic complete s
 
 ## Run the inbox locally
 
-Install the Functions dependencies with `npm --prefix functions ci` under native Node 22. Use a current Firebase CLI with the SQL Connect emulator installed. Supply your model credential in the launcher environment.
+Install the Functions dependencies with `npm --prefix functions ci` under native Node 22. Use a current Firebase CLI with the SQL Connect emulator installed. For DeepSeek and OpenAI, enter your key in the portal or supply it in the launcher environment.
 
 ```sh
-# DeepSeek reads DEEPSEEK_API_KEY.
+# Starts on DeepSeek. Optionally preload DEEPSEEK_API_KEY.
 npm --prefix functions run slips:local
 
-# OpenAI reads OPENAI_API_KEY. SLIPS_OPENAI_MODEL can override its model.
+# Starts on OpenAI. Optionally preload OPENAI_API_KEY and set SLIPS_OPENAI_MODEL.
 npm --prefix functions run slips:local -- --provider openai
 
 # Vertex uses Application Default Credentials for the model project you specify.
@@ -40,7 +40,23 @@ npm --prefix functions run slips:local -- --provider vertex --vertex-project YOU
 
 Vertex uses Montréal dedicated serving by default. For US shared serving, set `SLIPS_VERTEX_LOCATION=us` and `SLIPS_VERTEX_REQUEST_TYPE=shared` in the launcher environment.
 
-Wait for **Local slip inbox ready**. In another terminal, submit a synthetic JPEG with a handwritten line such as “2 × Roast Pork 12 lb”, a pickup time, and a PAY amount. The seed catalog includes Roast Pork 12 lb and Roast Chicken.
+Wait for **Local slip inbox ready** and open the [Slip Debugger](http://127.0.0.1:4173). In **Model settings**, choose DeepSeek or OpenAI, enter a model ID and API key, and select **Save settings**. New slips use the selected model. The launcher keeps one key per provider in memory and clears them when it stops. Choose or drop a JPEG and select **Run slip**. The portal shows the image next to the saved fields, confidence, source citations, and JSON. Select a recent task to reopen its saved image and result. Open **Conversation** to inspect or copy the exact instructions, text inputs, and replies recorded for transcription and review. Each step shows the provider, model, attempt, elapsed time, and any model-call failure. **Current prompts** shows the instructions for new submissions. Refresh it after the Functions emulator rebuilds. An invalid reply can appear here even when the task has no saved preview. These recordings are local to the disposable database and are cleared when the launcher stops.
+
+To try the portal offline with deterministic replies, use `npm --prefix functions run slips:local -- --fixture`.
+
+### Refresh the local slip catalog
+
+Refresh explicitly with your local Google Application Default Credentials and a production Cloud SQL IAM login with read access to the active catalog and the environment marker.
+
+```sh
+MTL_RELEASE_PRODUCTION_SQL_USER='your-production-sql-iam-login' npm --prefix functions run slips:catalog:refresh
+```
+
+To use an existing Firebase CLI login with the same Cloud SQL IAM identity, set `MTL_RELEASE_AUTH=firebase` and `MTL_FIREBASE_CLI` to the resolved path of the installed Firebase CLI before running the command.
+
+The command reads the active product UUIDs, English names, and Chinese names from production in a read-only transaction. It saves a private, Git-ignored snapshot at `.local-slip-catalog/products.json` and replaces it only after a successful read. Restart `slips:local` to seed the next disposable database from that snapshot. The portal shows the capture time and active product count. Startup reads only the local file and falls back to synthetic products with a warning if the snapshot is missing or invalid. Fixture mode always uses synthetic products. This seed is for slip matching and excludes prices, capacity, and customer and order data.
+
+You can also use the terminal harness. In another terminal, submit a synthetic JPEG with a handwritten product name, a pickup time, and a PAY amount. The synthetic catalog includes Roast Pork 12 lb and Roast Chicken.
 
 ```sh
 npm --prefix functions run slips:submit -- /path/to/synthetic-slip.jpg
@@ -50,7 +66,9 @@ The harness signs in to the local Auth emulator, submits via the Firebase callab
 
 Edit the instructions in [model.ts](../functions/src/slips/model.ts) or the corresponding TypeScript logic. Wait for TypeScript to report a clean build and the Functions emulator to reload, then submit again without a request UUID to start a fresh two-pass model run. Check the preview’s sources, item quantity, pickup, and PAY against the synthetic image. Press Ctrl-C in the launcher to discard the local project, database, and photos. The live workflow sends the JPEG to the selected model provider. Use synthetic slips for prompt testing.
 
-The local project uses loopback ports 5001, 9099, 9399, 9499 and PostgreSQL on 15433. Its Auth, queue and database are disposable. A table in the disposable database provides private, generation-checked photo storage. The existing emulator tests exercise reconciliation, retries, and cleanup. The local launcher leaves scheduled reconciliation to the deployed environment.
+Restart the local launcher after changing the portal or local database setup.
+
+The local project uses loopback port 4173 for the portal, 5001, 9099, 9399, and 9499 for the emulators, and PostgreSQL on 15433. Its Auth, queue and database are disposable. A table in the disposable database provides private, generation-checked photo storage. The existing emulator tests exercise reconciliation, retries, and cleanup. The local launcher leaves scheduled reconciliation to the deployed environment.
 
 For deterministic end-to-end verification with no external model calls, stop any Firebase servers on the same ports and run:
 

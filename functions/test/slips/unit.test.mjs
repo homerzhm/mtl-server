@@ -1,5 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import sharp from 'sharp';
 import {readOrderSlipTasks, requireSlipAdmin, submitOrderSlipTask} from '../../lib/slips/handlers.js';
 import {decodePhoto, normalizePhoto} from '../../lib/slips/photo.js';
@@ -9,8 +12,28 @@ import {vertexClient, responsesClient} from '../../lib/shared/llm/providers.js';
 import {taskQueue, bucketStorage} from '../../lib/slips/infrastructure.js';
 import {validatePreview} from '../../lib/slips/preview.js';
 import {catalog, id, preview, productId, provider, unknown} from './fixtures.mjs';
+import {loadSlipCatalog, saveSlipCatalog} from '../../scripts/slip-catalog.mjs';
 
 const deadline = () => AbortSignal.timeout(5000);
+
+test('local slip catalog retains the last valid snapshot and isolates fixture runs', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'slip-catalog-test-'));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const path = join(directory, 'products.json');
+  assert.match((await loadSlipCatalog({path})).warning, /missing.*Using synthetic products/);
+  const products = [{id, name: 'Pork', chineseName: '燒豬'}];
+  const snapshot = await saveSlipCatalog([{...products[0], priceCents: 999}], path);
+  assert.deepEqual(await loadSlipCatalog({path}), {
+    source: 'production', products, capturedAt: snapshot.capturedAt, warning: null,
+  });
+  assert.deepEqual(await loadSlipCatalog({path, fixture: true}), {
+    source: 'synthetic', products: catalog, capturedAt: null, warning: null,
+  });
+  await assert.rejects(saveSlipCatalog([...products, ...products], path), /Invalid slip catalog product/);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), snapshot);
+  await writeFile(path, '{invalid');
+  assert.match((await loadSlipCatalog({path})).warning, /could not be loaded.*Using synthetic products/);
+});
 
 test('slip callables require a strict Boolean Admin claim from Google before using dependencies', async () => {
   for (const handler of [submitOrderSlipTask,readOrderSlipTasks]) {
@@ -235,10 +258,13 @@ test('shared model clients distinguish malformed output from transport errors', 
     candidates: [{finishReason: 'STOP', content: {parts: [{text: '{broken'}]}}],
   }), {location: 'us', requestType: 'shared'});
   const badResponses = responsesClient('deepseek', 'test-model', async () => ({
-    status: 'incomplete', output: [],
+    status: 'incomplete', output: [{type: 'message', content: [{type: 'output_text', text: '{"partial":'}]}],
   }));
-  for (const client of [badVertex, badResponses]) {
-    await assert.rejects(client.generateJson(request), {message: 'Invalid structured model response'});
+  for (const [client, expected] of [[badVertex, '{broken'], [badResponses, '{"partial":']]) {
+    const outputs = [];
+    await assert.rejects(client.generateJson({...request, onOutputText: text => outputs.push(text)}),
+      {message: 'Invalid structured model response'});
+    assert.deepEqual(outputs, [expected]);
     await assert.rejects(slipModel(client).transcribe(Buffer.from('image'), signal), {message: 'Invalid slip preview'});
   }
   const transportError = new Error('transport failed');

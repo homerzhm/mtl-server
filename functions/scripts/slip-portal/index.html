@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slip Debugger · MTL</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/portal.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap masthead">
+      <div>
+        <div class="brand">MTL <span> / </span> LOCAL DEVELOPMENT</div>
+        <h1>Slip Debugger</h1>
+      </div>
+      <div class="model" id="model" aria-live="polite">Connecting to local inbox</div>
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="catalog-status" class="catalog-status" role="status" hidden></p>
+    <section class="panel model-settings" aria-labelledby="model-heading">
+      <div class="section-head"><h2 id="model-heading">Model settings</h2></div>
+      <form id="model-form" class="model-form" autocomplete="off">
+        <label>Provider
+          <select id="provider">
+            <option value="" disabled>Choose a provider</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="openai">OpenAI</option>
+          </select>
+        </label>
+        <label>Model ID
+          <input type="text" id="model-id" required maxlength="80" pattern="[a-zA-Z0-9_.\-]+" spellcheck="false">
+        </label>
+        <label>API key
+          <input type="password" id="api-key" maxlength="2048" autocomplete="off" spellcheck="false" aria-describedby="key-state">
+        </label>
+        <button type="submit" id="save-model" disabled>Save settings</button>
+      </form>
+      <div class="settings-footer">
+        <span class="muted" id="key-state">Keys stay in memory until the launcher stops.</span>
+        <span id="settings-message" role="status"></span>
+      </div>
+    </section>
+    <div class="workspace">
+      <section class="panel photo-panel" aria-labelledby="photo-heading">
+        <div class="section-head"><h2 id="photo-heading">Slip photo</h2></div>
+        <div class="photo-area" id="photo-area">
+          <div class="photo-empty" id="photo-empty">
+            <p>Drop a synthetic slip here or choose a file.</p>
+            <p class="muted">JPEG · Up to 4 MiB</p>
+          </div>
+          <img id="photo" alt="Selected order slip" hidden>
+        </div>
+        <form class="controls" id="upload">
+          <label class="button secondary" for="file">Choose JPEG</label>
+          <input class="visually-hidden" id="file" type="file" accept="image/jpeg,.jpg,.jpeg">
+          <button type="submit" id="run" disabled>Run slip</button>
+          <span class="filename muted" id="filename"></span>
+        </form>
+        <p class="error" id="upload-error" role="alert" hidden></p>
+      </section>
+      <section class="panel result-panel" aria-labelledby="result-heading">
+        <div class="section-head">
+          <h2 id="result-heading">Worker result</h2>
+          <span id="status" class="status" aria-live="polite">Idle</span>
+        </div>
+        <div class="switcher" aria-label="Result view">
+          <button type="button" class="view" data-view="model-outputs" aria-pressed="true">Conversation</button>
+          <button type="button" class="view" data-view="fields" aria-pressed="false">Fields</button>
+          <button type="button" class="view" data-view="evidence" aria-pressed="false">Evidence</button>
+          <button type="button" class="view" data-view="json" aria-pressed="false">JSON</button>
+        </div>
+        <div id="result" class="result">
+          <p class="muted">Run a slip or select a recent task to inspect the saved result.</p>
+        </div>
+        <div class="result-footer">
+          <code id="task-id"></code>
+          <button type="button" class="secondary" id="copy" disabled>Copy trace</button>
+        </div>
+      </section>
+      <aside class="panel prompt-panel" aria-labelledby="prompts-heading">
+        <div class="section-head">
+          <h2 id="prompts-heading">Current prompts</h2>
+          <button type="button" class="secondary" id="refresh-prompts">Refresh</button>
+        </div>
+        <div id="active-prompts" class="active-prompts">
+          <p class="muted">Loading prompts…</p>
+        </div>
+      </aside>
+    </div>
+    <section class="panel history" aria-labelledby="history-heading">
+      <div class="section-head">
+        <h2 id="history-heading">Recent tasks</h2>
+        <button class="secondary" type="button" id="refresh">Refresh</button>
+      </div>
+      <div id="history" class="task-list"><p class="muted">Loading tasks…</p></div>
+    </section>
+  </main>
+</body>
+</html>

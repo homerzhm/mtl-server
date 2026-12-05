@@ -1,4 +1,5 @@
 import {AuthTypes, Connector} from '@google-cloud/cloud-sql-connector';
+import {logger} from 'firebase-functions';
 import {randomInt, randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
 import {isEmulator, slipsDatabase, slipsInstance, slipsUser} from './config';
@@ -11,7 +12,7 @@ export type SlipTask = {
   provider: ModelSelection['provider']; model: string; status: 'QUEUED' | 'PROCESSING' | 'READY' | 'FAILED';
   preview: OrderSlipPreview | null; failure_code: FailureCode | null;
   created_at: Date; updated_at: Date; expires_at: Date;
-  dispatch_generation: number; lease_token: string | null;
+  attempts: number; dispatch_generation: number; lease_token: string | null;
 };
 export type Dispatch = {id: string; dispatch_generation: number};
 type Cursor = {time: string; id: string};
@@ -26,7 +27,9 @@ async function openPool() {
         [...url.searchParams].some(([key, value]) => key !== 'sslmode' || value !== 'disable')) {
       throw new Error('Slip emulator requires a disposable loopback database');
     }
-    return new Pool({connectionString: url.toString(), max: 1, connectionTimeoutMillis: 5000, statement_timeout: 5000});
+    const localPool = new Pool({connectionString: url.toString(), max: 1, connectionTimeoutMillis: 5000, statement_timeout: 5000});
+    localPool.on('error', () => logger.warn('slip_local_database_connection_closed'));
+    return localPool;
   }
   const connector = new Connector();
   try {

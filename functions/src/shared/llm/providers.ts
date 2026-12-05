@@ -20,7 +20,7 @@ export function vertexClient(project: string, model: string, request: ProviderRe
   const host = location === 'us' ? 'aiplatform.us.rep.googleapis.com' : `${location}-aiplatform.googleapis.com`;
   const url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/google/models/${model}:generateContent`;
   return {
-    async generateJson({instructions, inputs, schema, maxOutputTokens, signal}) {
+    async generateJson({instructions, inputs, schema, maxOutputTokens, signal, onOutputText}) {
       const parts = inputs.map(input => input.type === 'text' ? {text: input.text}
         : {inlineData: {mimeType: 'image/jpeg', data: input.data.toString('base64')}});
       const response = await request(url, {
@@ -31,8 +31,12 @@ export function vertexClient(project: string, model: string, request: ProviderRe
         candidates?: {finishReason?: string; content?: {parts?: {text?: string; thought?: boolean}[]}}[];
       } | null;
       const candidate = response?.candidates?.[0];
-      if (candidate?.finishReason !== 'STOP' || !Array.isArray(candidate.content?.parts)) throw new InvalidModelResponse();
-      return parse(candidate.content.parts.filter(part => !part?.thought).map(part => part?.text ?? '').join(''));
+      const partsOut = candidate?.content?.parts;
+      if (!Array.isArray(partsOut)) throw new InvalidModelResponse();
+      const text = partsOut.filter(part => !part?.thought).map(part => part?.text ?? '').join('');
+      onOutputText?.(text);
+      if (candidate?.finishReason !== 'STOP') throw new InvalidModelResponse();
+      return parse(text);
     },
   };
 }
@@ -41,7 +45,7 @@ export function responsesClient(provider: ResponsesProvider, model: string, requ
   const deepSeek = provider === 'deepseek';
   const url = deepSeek ? 'https://api.deepseek.com/responses' : 'https://api.openai.com/v1/responses';
   return {
-    async generateJson({instructions, inputs, schema, maxOutputTokens, signal}) {
+    async generateJson({instructions, inputs, schema, maxOutputTokens, signal, onOutputText}) {
       const content = inputs.map(input => input.type === 'text' ? {type: 'input_text', text: input.text}
         : {type: 'input_image', image_url: `data:image/jpeg;base64,${input.data.toString('base64')}`, detail: 'high'});
       const response = await request(url, {
@@ -51,10 +55,13 @@ export function responsesClient(provider: ResponsesProvider, model: string, requ
       }, signal) as {
         status?: string; output?: {type: string; content?: {type: string; text?: string}[]}[];
       } | null;
-      if (response?.status !== 'completed' || !Array.isArray(response.output)) throw new InvalidModelResponse();
+      if (!Array.isArray(response?.output)) throw new InvalidModelResponse();
       const contents = response.output.flatMap(item =>
         item?.type === 'message' && Array.isArray(item.content) ? item.content : []);
-      return parse(contents.filter(part => part?.type === 'output_text').map(part => part.text).join(''));
+      const text = contents.filter(part => part?.type === 'output_text').map(part => part.text).join('');
+      onOutputText?.(text);
+      if (response.status !== 'completed') throw new InvalidModelResponse();
+      return parse(text);
     },
   };
 }

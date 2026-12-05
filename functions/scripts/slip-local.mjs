@@ -1,5 +1,6 @@
 import EmbeddedPostgres from 'embedded-postgres';
 import {spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {cp, mkdir, mkdtemp, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -12,19 +13,15 @@ const {values} = parseArgs({options: {
   provider: {type: 'string', default: 'deepseek'},
   'vertex-project': {type: 'string'},
   fixture: {type: 'boolean'},
+  check: {type: 'boolean'},
 }});
-const {provider, fixture} = values;
+const {provider, fixture, check} = values;
+if (check && !fixture) throw new Error('Use --fixture with --check');
 const vertexProject = values['vertex-project'];
 if (!['deepseek', 'openai', 'vertex'].includes(provider)) throw new Error('Choose deepseek, openai or vertex');
-if (!fixture) {
-  if (provider === 'vertex') {
-    if (!vertexProject || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(vertexProject) || vertexProject.startsWith('demo-')) {
-      throw new Error('Pass the model billing project with --vertex-project for Vertex');
-    }
-  } else {
-    const variable = provider === 'deepseek' ? 'DEEPSEEK_API_KEY' : 'OPENAI_API_KEY';
-    if (!process.env[variable]?.trim()) throw new Error(`Set ${variable} to start live slip inference`);
-  }
+if (!fixture && provider === 'vertex' &&
+    (!vertexProject || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(vertexProject) || vertexProject.startsWith('demo-'))) {
+  throw new Error('Pass the model billing project with --vertex-project for Vertex');
 }
 
 const url = 'postgresql://postgres:test-only@127.0.0.1:15433/restaurant?sslmode=disable';
@@ -63,6 +60,8 @@ const env = {...process.env, ...settings, GCLOUD_PROJECT: 'demo-mtl', GOOGLE_CLO
   FIREBASE_DATACONNECT_POSTGRESQL_STRING: url, CI: 'true', FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true',
   XDG_CONFIG_HOME: join(directory, 'config'),
   SLIPS_LOCAL_MODE: fixture ? 'fixture' : 'live',
+  SLIPS_LOCAL_PORTAL_TOKEN: randomBytes(32).toString('hex'),
+  SLIPS_LOCAL_CHECK: check ? 'true' : 'false',
   SLIPS_LOCAL_VERTEX_PROJECT: vertexProject ?? '',
   SLIPS_LOCAL_FIXTURE: join(directory, 'model.json')};
 const childExit = child => new Promise((complete, reject) => {
@@ -92,9 +91,11 @@ try {
   await writeFile(join(source, '.env.local'), Object.entries(settings).map(([key, value]) => `${key}=${value}`).join('\n') + '\n');
   if (fixture) {
     const {sources, prefill, paperAmounts} = preview();
-    await writeFile(env.SLIPS_LOCAL_FIXTURE, JSON.stringify({
-      order_slip_transcript: {sources}, order_slip_review: {sourceCorrections: [], prefill, paperAmounts},
-    }), {mode: 0o600});
+    const replies = {order_slip_transcript: {sources}, order_slip_review: {sourceCorrections: [], prefill, paperAmounts}};
+    const modelReplies = check ? {
+      'invalid-review-fixture': {...replies, order_slip_review: {invalid: true}},
+    } : {};
+    await writeFile(env.SLIPS_LOCAL_FIXTURE, JSON.stringify({replies, modelReplies}), {mode: 0o600});
     delete env.DEEPSEEK_API_KEY;
     delete env.OPENAI_API_KEY;
   }
@@ -115,7 +116,7 @@ try {
     await pg.createDatabase('restaurant');
   }
   if (!stopping) {
-    if (!fixture) watcher = spawn(process.execPath, [...compile, '--watch', '--preserveWatchOutput'], {stdio: 'inherit'});
+    if (!check) watcher = spawn(process.execPath, [...compile, '--watch', '--preserveWatchOutput'], {stdio: 'inherit'});
     const args = ['emulators:exec', '--config', config, '--project', 'demo-mtl',
       '--only', 'auth,functions,dataconnect,tasks', 'node bootstrap.mjs'];
     const cli = process.env.MTL_FIREBASE_CLI;

@@ -13,8 +13,8 @@ type Dependencies = {
   database: Pick<SlipDatabase, keyof SlipDatabase>;
   storage: SlipStorage;
   enqueue(task: Dispatch): Promise<void>;
-  selection(): ModelSelection;
-  provider(selection: ModelSelection, signal: AbortSignal): Promise<SlipModelProvider>;
+  selection(): ModelSelection | Promise<ModelSelection>;
+  provider(selection: ModelSelection, signal: AbortSignal, task: Pick<SlipTask, 'id' | 'attempts'>): Promise<SlipModelProvider>;
   operationalLog(event: string): void;
 };
 
@@ -54,7 +54,7 @@ export class OrderSlipService {
     let task = await database.find(id, true);
     if (task) return summary(verify(task));
 
-    const selection = this.deps.selection();
+    const selection = await this.deps.selection();
     const normalized = await normalizePhoto(photo);
     const actorKey = createHash('sha256').update(uid).digest('hex');
     const objectKey = `order-slips/${actorKey}/${id}.jpg`;
@@ -122,7 +122,7 @@ export class OrderSlipService {
     try {
       const photo = await storage.read(task.object_key, task.object_generation, signal);
       photoLoaded = true;
-      const provider = await this.deps.provider({provider: task.provider, model: task.model}, signal);
+      const provider = await this.deps.provider({provider: task.provider, model: task.model}, signal, task);
       preview = await interpret(provider, photo, () => database.catalog(), signal);
     } catch (error) {
       const invalid = error instanceof InvalidPreview;

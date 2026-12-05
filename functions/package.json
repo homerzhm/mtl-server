@@ -11,8 +11,9 @@
     "test:emulators": "npm run build && node test/run-emulators.mjs",
     "staff:setup": "node lib/staff/setup.js",
     "slips:local": "node scripts/slip-local.mjs",
+    "slips:catalog:refresh": "node scripts/slip-catalog-refresh.mjs",
     "slips:submit": "node scripts/slip-http.mjs",
-    "test:slips:local": "node scripts/slip-local.mjs --fixture"
+    "test:slips:local": "node scripts/slip-local.mjs --fixture --check"
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "^1.8.5",

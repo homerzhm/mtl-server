@@ -11,6 +11,7 @@ functions/lib/
 functions/.env*
 !functions/.env.example
 functions/.secret.local
+.local-slip-catalog/
 
 # Generated environment-specific Firebase configurations (shared sources).
 .firebase-release-*.json
