@@ -194,6 +194,10 @@ test('automatic roast schema stages columns and restores Report checks after int
 test('six-block date registration limits connector access and can resume after interruption',async()=>{
   const definition=await readFile(join(root,'migrations/verify-roast-schedule-date-schema.sql'),'utf8');
   const canReference=async()=>(await client.query("SELECT has_table_privilege('firebasewriter_restaurant_public','public.roast_schedule_date','REFERENCES') ok")).rows[0].ok;
+  const assignmentCheck=async()=>(await client.query(`SELECT pg_get_constraintdef(oid) AS definition
+    FROM pg_constraint WHERE conrelid='public.customer_order'::regclass AND conname='customer_order_assignment_check'`)).rows[0]?.definition;
+  const originalCheck=await assignmentCheck();
+  assert.ok(originalCheck);
   let registrations=0;
   const firebase=async(command,args)=>{
     registrations++;
@@ -201,13 +205,17 @@ test('six-block date registration limits connector access and can resume after i
     assert.deepEqual(args,['--only','dataconnect:restaurant:schema','--non-interactive']);
     assert.equal((await client.query(definition)).rows[0].ok,true);
     assert.equal(await canReference(),true);
+    assert.equal(await assignmentCheck(),undefined);
+    await assert.rejects(client.query('UPDATE public.customer_order SET revision=revision WHERE false'),{code:'55000'});
     if(registrations===1) throw new Error('Six-block date registration interrupted');
   };
   await assert.rejects(deployRoastDateSchema(client,{parameters,firebase}),/Six-block date registration interrupted/);
   assert.equal(await canReference(),false);
+  assert.equal(await assignmentCheck(),originalCheck);
   await deployRoastDateSchema(client,{parameters,firebase});
   assert.equal(registrations,2);
   assert.equal(await canReference(),false);
+  assert.equal(await assignmentCheck(),originalCheck);
   await verifyContract(client,manifest);
   await verifyPermissions(client,parameters);
 });
