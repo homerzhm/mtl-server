@@ -1,8 +1,6 @@
 {
   "version": 1,
-  "components": [
-    "functions"
-  ],
+  "components": [],
   "migrations": [
     {
       "id": "001-order-integrity",
@@ -165,6 +163,12 @@
       "mode": "transaction",
       "supersedes": "024-fixed-six-roast-blocks",
       "verify": "migrations/verify-preserved-roast-blocks.sql"
+    },
+    {
+      "id": "026-reassign-holiday-roast-blocks",
+      "file": "migrations/reassign-holiday-roast-blocks.sql",
+      "mode": "transaction",
+      "verify": "migrations/verify-reassigned-holiday-roast-blocks.sql"
     }
   ],
   "checks": [

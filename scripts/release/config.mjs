@@ -40,9 +40,12 @@ export function safePath(path) {
 export async function loadManifest(manifestPath=join(root,'release/manifest.json')) {
   const raw = await readFile(manifestPath,'utf8');
   const m = JSON.parse(raw);
-  if (m.version !== 1 || !Array.isArray(m.components) || !m.components.length ||
+  if (m.version !== 1 || !Array.isArray(m.components) ||
       new Set(m.components).size !== m.components.length || m.components.some(c=>!['connector','functions','schema'].includes(c)) ||
       !Array.isArray(m.migrations) || JSON.stringify(m.checks) !== JSON.stringify(checkNames)) throw new Error('Invalid release manifest');
+  if (!m.components.length && !m.migrations.some(item=>item.mode==='transaction'&&!item.baselineOnly)) {
+    throw new Error('Database-only release requires a native migration');
+  }
   if (m.components.includes('schema') !== Boolean(m.schemaMaintenance)) throw new Error('Schema releases require reviewed maintenance');
   const ids = new Set(), files = new Set();
   const hashFile = async path => digest(await readFile(safePath(path)));

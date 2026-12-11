@@ -15,3 +15,11 @@ would drop an occupied block.
 
 The release runner applies migration 025 in place of 024 wherever 024 is still
 pending. Where 024 already ran, migration 025 applies as a normal follow-up.
+
+Migration `026-reassign-holiday-roast-blocks` ends the preserved schedule on
+December 24, 25, and 31, 2026 in production. It matches the reviewed allocations
+and pickup times for 93 confirmed orders before moving their blocks to the
+latest fixed time at or before pickup. The booking lock covers the fresh
+capacity check, moves, order revisions, audits and schedule switch. An
+unexpected booking or shortage rolls back the entire migration. Dev rehearses
+the same routine with disposable orders in a transaction.

@@ -170,6 +170,10 @@ pending, the runner applies and verifies the replacement and records both
 checksums atomically under the replacement's release commit. Targets where the
 original already ran apply the replacement as an ordinary follow-up.
 
+For native SQL releases with no Functions or SQL Connect source changes, use
+an empty components list. Managed verification still checks the deployed
+resources and database contract on both targets.
+
 There is intentionally no generic generated-schema SQL executor. Do not apply a
 hardened-database diff wholesale or use `--force`. Automatic schema deployment is
 only possible inside that release's reviewed maintenance module. A standalone

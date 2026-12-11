@@ -12,6 +12,7 @@ import {up as deployReportSchema} from '../../migrations/deploy-report-schema.mj
 import {up as deployAutomaticRoastSchema} from '../../migrations/deploy-automatic-roast-schema.mjs';
 import {up as deployRoastDateSchema} from '../../migrations/deploy-roast-schedule-date-schema.mjs';
 import {up as deploySlipSchema} from '../../migrations/deploy-order-slip-schema.mjs';
+import {rehearseRoastCutover} from './roast-cutover.mjs';
 let client,manifest;
 before(async()=>{
   client=await fixture();manifest=await loadManifest();
@@ -19,6 +20,8 @@ before(async()=>{
   await client.query(await readFile(join(root,'release/operations.sql'),'utf8'));
 });
 after(async()=>{if(client)await client.end();});
+test('holiday cutover preserves pickup and valid assignments, audits changed blocks and rejects drift or overcapacity',
+  async()=>rehearseRoastCutover(client));
 async function rollback(work) {
   await client.query('BEGIN');try {await work();}finally{await client.query('ROLLBACK');}
 }
@@ -304,7 +307,8 @@ async function migrateItem(id,file,verify,mode='transaction') {
   return {id,file,mode,verify,checksum:digest(await readFile(join(root,file))),verifyChecksum:digest(await readFile(join(root,verify))),...(mode==='maintenance'?{procedureChecksum:'reviewed-fixture'}:{})};
 }
 test('transaction replacement covers pending history atomically and preserves an applied checksum',async()=>{
-  const [original,replacement]=manifest.migrations.slice(-2);
+  const replacement=manifest.migrations.find(item=>item.supersedes==='024-fixed-six-roast-blocks');
+  const original=manifest.migrations.find(item=>item.id===replacement.supersedes);
   const chain={...manifest,migrations:[original,replacement]};
   const recorded=async()=>(await client.query('SELECT id,checksum,commit_sha FROM mtl_operations.migration ORDER BY id')).rows;
   try {
