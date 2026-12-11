@@ -28,6 +28,7 @@ test('fresh migration setup has no business seeds and only required schedule',as
   for(const t of ['staff_account','staff_role_change','staff_role_control']) assert.equal((await client.query(`SELECT count(*)::int n FROM ${t}`)).rows[0].n,0);
   assert.equal((await client.query(await readFile(join(root,'migrations/verify-mark-paid-with-balance.sql'),'utf8'))).rows[0].ok,true);
   assert.equal((await client.query(await readFile(join(root,'migrations/verify-historical-order-import.sql'),'utf8'))).rows[0].ok,true);
+  assert.equal((await client.query(await readFile(join(root,'migrations/verify-fixed-six-roast-blocks.sql'),'utf8'))).rows[0].ok,true);
   await verifyContract(client,manifest);await verifyPermissions(client,parameters);await assertPrivateLedger(client,parameters);
 });
 test('slip maintenance prepares a private table and restores grants on interrupted registration',async()=>{
@@ -100,6 +101,7 @@ test('special-day schema maintenance creates SQL before registration and resumes
   await deploySpecialDaySchema(client,{firebase,parameters});
   await client.query(await readFile(join(root,'migrations/special-day-capacity.sql'),'utf8'));
   await client.query(await readFile(join(root,'migrations/roast-schedule-dates.sql'),'utf8'));
+  await client.query(await readFile(join(root,'migrations/fixed-six-roast-blocks.sql'),'utf8'));
   await verifyContract(client,manifest);
   await verifyPermissions(client,parameters);
   assert.equal((await client.query(await readFile(join(root,'migrations/verify-special-day-capacity.sql'),'utf8'))).rows[0].ok,true);
@@ -186,6 +188,7 @@ test('automatic roast schema stages columns and restores Report checks after int
   assert.equal((await client.query(verifyBooking)).rows[0].ok,true);
   await client.query(await readFile(join(root,'migrations/order-edit-price-override.sql'),'utf8'));
   await client.query(await readFile(join(root,'migrations/roast-schedule-dates.sql'),'utf8'));
+  await client.query(await readFile(join(root,'migrations/fixed-six-roast-blocks.sql'),'utf8'));
   const verifyEditPrice=await readFile(join(root,'migrations/verify-order-edit-price-override.sql'),'utf8');
   assert.equal((await client.query(verifyEditPrice)).rows[0].ok,true);
   await verifyContract(client,manifest);

@@ -3164,7 +3164,7 @@
       "table_name": "roast_schedule_date",
       "name": "roast_schedule_date_guard",
       "tgenabled": "O",
-      "definition": "CREATE TRIGGER roast_schedule_date_guard BEFORE INSERT OR DELETE OR UPDATE ON public.roast_schedule_date FOR EACH ROW EXECUTE FUNCTION guard_roast_schedule_date()"
+      "definition": "CREATE TRIGGER roast_schedule_date_guard AFTER INSERT OR DELETE OR UPDATE ON public.roast_schedule_date FOR EACH ROW EXECUTE FUNCTION guard_roast_schedule_date()"
     },
     {
       "table_name": "special_day_rule",
@@ -3217,7 +3217,7 @@
       "config": [
         "search_path=pg_catalog, public"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.effective_roast_blocks(regular_minutes integer[], pickup_day date)\n RETURNS integer[]\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\n  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.roast_schedule_date r WHERE r.day=pickup_day)\n    THEN ARRAY(SELECT DISTINCT m FROM unnest(regular_minutes || ARRAY[540,1260]) m ORDER BY m)\n    ELSE regular_minutes END\n$function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.effective_roast_blocks(regular_minutes integer[], pickup_day date)\n RETURNS integer[]\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\n  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.roast_schedule_date r WHERE r.day=pickup_day)\n    THEN ARRAY[540,660,810,960,1110,1260]\n    ELSE regular_minutes END\n$function$\n"
     },
     {
       "name": "guard_booking_settings",
@@ -3298,7 +3298,7 @@
       "config": [
         "search_path=pg_catalog, public, pg_temp"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.guard_roast_schedule_date()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE target date := CASE WHEN TG_OP='INSERT' THEN NEW.day ELSE OLD.day END;\nBEGIN\n  IF TG_OP='UPDATE' OR NOT isfinite(target) OR target<(clock_timestamp() AT TIME ZONE 'America/Toronto')::date THEN\n    RAISE EXCEPTION 'BOOKING_CONFIGURATION_INVALID';\n  END IF;\n  IF TG_OP='INSERT' THEN RETURN NEW; END IF;\n  IF EXISTS(SELECT 1 FROM order_capacity_allocation a JOIN customer_order o ON o.id=a.order_id\n    WHERE a.pickup_day=target AND o.status<>'CANCELLED' AND a.block_minute IN (540,1260)\n    AND NOT EXISTS(SELECT 1 FROM booking_settings s WHERE s.id='default' AND a.block_minute=ANY(s.block_minutes))) THEN\n    RAISE EXCEPTION 'BOOKING_BLOCK_IN_USE';\n  END IF;\n  RETURN OLD;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_roast_schedule_date()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE target date := CASE WHEN TG_OP='INSERT' THEN NEW.day ELSE OLD.day END;\nBEGIN\n  IF TG_OP='UPDATE' OR NOT isfinite(target) OR target<(clock_timestamp() AT TIME ZONE 'America/Toronto')::date THEN\n    RAISE EXCEPTION 'BOOKING_CONFIGURATION_INVALID';\n  END IF;\n  IF EXISTS(\n    SELECT 1 FROM order_capacity_allocation a\n    JOIN customer_order o ON o.id=a.order_id\n    JOIN booking_settings s ON s.id='default'\n    WHERE a.pickup_day=target AND o.status<>'CANCELLED'\n      AND NOT (a.block_minute=ANY(public.effective_roast_blocks(s.block_minutes,target)))\n  ) THEN\n    RAISE EXCEPTION 'BOOKING_BLOCK_IN_USE';\n  END IF;\n  RETURN NULL;\nEND $function$\n"
     },
     {
       "name": "lock_booking_capacity",

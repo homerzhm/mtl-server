@@ -154,6 +154,12 @@
       "file": "migrations/roast-schedule-dates.sql",
       "mode": "transaction",
       "verify": "migrations/verify-roast-schedule-dates.sql"
+    },
+    {
+      "id": "024-fixed-six-roast-blocks",
+      "file": "migrations/fixed-six-roast-blocks.sql",
+      "mode": "transaction",
+      "verify": "migrations/verify-fixed-six-roast-blocks.sql"
     }
   ],
   "checks": [
