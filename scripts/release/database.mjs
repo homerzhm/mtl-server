@@ -63,7 +63,9 @@ export async function migrationState(client, manifest) {
   }
   return manifest.migrations.filter(m=>!applied.has(m.id));
 }
-export const migrationChecksum = m=>digest(JSON.stringify([m.checksum,m.mode,m.procedureChecksum??null,m.verifyChecksum??null]));
+export const migrationChecksum = m=>digest(JSON.stringify([
+  m.checksum,m.mode,m.procedureChecksum??null,m.verifyChecksum??null,...(m.supersedes?[m.supersedes]:[]),
+]));
 export function transactionBody(sql) {
   // Existing native migrations own BEGIN/COMMIT. Fold that single outer pair into
   // the ledger transaction so DDL and successful migration recording commit together.
@@ -89,14 +91,26 @@ export async function verifyMigration(client,item) {
 export async function applyMigrations(client,manifest,commit,context={}) {
   const pending=await migrationState(client,manifest);
   if(pending.some(m=>m.baselineOnly)) throw new Error('Initial native migrations require audited provisioning/baseline; not a routine release');
-  for(const m of pending) {
+  for(let index=0; index<pending.length; index++) {
+    let m=pending[index];
+    const replacement=pending[index+1];
+    const superseded=replacement?.supersedes===m.id?m:undefined;
+    if(superseded) {
+      m=replacement;
+      index++;
+    }
     if(m.mode==='transaction') {
       await client.query('BEGIN');
       try {
         await client.query(transactionBody(await readVerified(m.file,m.checksum)));
         await verifyMigration(client,m);
+        if(superseded) {
+          await client.query('INSERT INTO mtl_operations.migration(id,checksum,commit_sha) VALUES($1,$2,$3)',
+            [superseded.id,migrationChecksum(superseded),commit]);
+        }
         await client.query('INSERT INTO mtl_operations.migration(id,checksum,commit_sha) VALUES($1,$2,$3)',[m.id,migrationChecksum(m),commit]);
         await client.query('COMMIT');
+        if(superseded) console.log(`Covered ${superseded.id} with ${m.id}`);
       } catch(error) {await client.query('ROLLBACK'); throw error;}
     } else {
       // The reviewed idempotent module owns its transactions and resumes its own

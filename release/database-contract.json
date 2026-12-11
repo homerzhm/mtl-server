@@ -3217,7 +3217,7 @@
       "config": [
         "search_path=pg_catalog, public"
       ],
-      "definition": "CREATE OR REPLACE FUNCTION public.effective_roast_blocks(regular_minutes integer[], pickup_day date)\n RETURNS integer[]\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\n  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.roast_schedule_date r WHERE r.day=pickup_day)\n    THEN ARRAY[540,660,810,960,1110,1260]\n    ELSE regular_minutes END\n$function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.effective_roast_blocks(regular_minutes integer[], pickup_day date)\n RETURNS integer[]\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\n  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.roast_schedule_date r WHERE r.day=pickup_day)\n    THEN COALESCE(\n      (SELECT s.block_minutes FROM mtl_operations.roast_schedule_snapshot s WHERE s.day=pickup_day),\n      ARRAY[540,660,810,960,1110,1260])\n    ELSE regular_minutes END\n$function$\n"
     },
     {
       "name": "guard_booking_settings",

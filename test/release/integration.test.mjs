@@ -28,8 +28,16 @@ test('fresh migration setup has no business seeds and only required schedule',as
   for(const t of ['staff_account','staff_role_change','staff_role_control']) assert.equal((await client.query(`SELECT count(*)::int n FROM ${t}`)).rows[0].n,0);
   assert.equal((await client.query(await readFile(join(root,'migrations/verify-mark-paid-with-balance.sql'),'utf8'))).rows[0].ok,true);
   assert.equal((await client.query(await readFile(join(root,'migrations/verify-historical-order-import.sql'),'utf8'))).rows[0].ok,true);
-  assert.equal((await client.query(await readFile(join(root,'migrations/verify-fixed-six-roast-blocks.sql'),'utf8'))).rows[0].ok,true);
+  assert.equal((await client.query(await readFile(join(root,'migrations/verify-preserved-roast-blocks.sql'),'utf8'))).rows[0].ok,true);
   await verifyContract(client,manifest);await verifyPermissions(client,parameters);await assertPrivateLedger(client,parameters);
+  await rollback(async()=>{
+    const {rows:[{day}]}=await client.query(`INSERT INTO public.roast_schedule_date(day)
+      VALUES ((CURRENT_TIMESTAMP AT TIME ZONE 'America/Toronto')::date+100) RETURNING day::text`);
+    await client.query('SET LOCAL ROLE release_orders');
+    assert.deepEqual((await client.query('SELECT public.effective_roast_blocks(ARRAY[660,780,930,1080],$1) blocks',[day])).rows[0].blocks,
+      [540,660,810,960,1110,1260]);
+    await assert.rejects(client.query('SELECT * FROM mtl_operations.roast_schedule_snapshot'),{code:'42501'});
+  });
 });
 test('slip maintenance prepares a private table and restores grants on interrupted registration',async()=>{
   await client.query('DROP TABLE public.order_slip_task');
@@ -101,7 +109,7 @@ test('special-day schema maintenance creates SQL before registration and resumes
   await deploySpecialDaySchema(client,{firebase,parameters});
   await client.query(await readFile(join(root,'migrations/special-day-capacity.sql'),'utf8'));
   await client.query(await readFile(join(root,'migrations/roast-schedule-dates.sql'),'utf8'));
-  await client.query(await readFile(join(root,'migrations/fixed-six-roast-blocks.sql'),'utf8'));
+  await client.query(await readFile(join(root,'migrations/preserve-booked-roast-blocks.sql'),'utf8'));
   await verifyContract(client,manifest);
   await verifyPermissions(client,parameters);
   assert.equal((await client.query(await readFile(join(root,'migrations/verify-special-day-capacity.sql'),'utf8'))).rows[0].ok,true);
@@ -188,7 +196,7 @@ test('automatic roast schema stages columns and restores Report checks after int
   assert.equal((await client.query(verifyBooking)).rows[0].ok,true);
   await client.query(await readFile(join(root,'migrations/order-edit-price-override.sql'),'utf8'));
   await client.query(await readFile(join(root,'migrations/roast-schedule-dates.sql'),'utf8'));
-  await client.query(await readFile(join(root,'migrations/fixed-six-roast-blocks.sql'),'utf8'));
+  await client.query(await readFile(join(root,'migrations/preserve-booked-roast-blocks.sql'),'utf8'));
   const verifyEditPrice=await readFile(join(root,'migrations/verify-order-edit-price-override.sql'),'utf8');
   assert.equal((await client.query(verifyEditPrice)).rows[0].ok,true);
   await verifyContract(client,manifest);
@@ -295,6 +303,28 @@ test('session advisory lock excludes concurrent deployment, releases on failure'
 async function migrateItem(id,file,verify,mode='transaction') {
   return {id,file,mode,verify,checksum:digest(await readFile(join(root,file))),verifyChecksum:digest(await readFile(join(root,verify))),...(mode==='maintenance'?{procedureChecksum:'reviewed-fixture'}:{})};
 }
+test('transaction replacement covers pending history atomically and preserves an applied checksum',async()=>{
+  const [original,replacement]=manifest.migrations.slice(-2);
+  const chain={...manifest,migrations:[original,replacement]};
+  const recorded=async()=>(await client.query('SELECT id,checksum,commit_sha FROM mtl_operations.migration ORDER BY id')).rows;
+  try {
+    const verify='test/release/fixtures/verify-probe.sql';
+    const failed={...replacement,verify,verifyChecksum:digest(await readFile(join(root,verify)))};
+    await assert.rejects(applyMigrations(client,{...chain,migrations:[original,failed]},'attempt'),{code:'42P01'});
+    assert.deepEqual(await recorded(),[]);
+    await applyMigrations(client,chain,'replacement');
+    assert.deepEqual(await recorded(),[original,replacement].map(m=>({
+      id:m.id,checksum:migrationChecksum(m),commit_sha:'replacement',
+    })));
+    assert.deepEqual(await migrationState(client,chain),[]);
+    await client.query('DELETE FROM mtl_operations.migration WHERE id=$1',[replacement.id]);
+    await client.query('UPDATE mtl_operations.migration SET commit_sha=$1 WHERE id=$2',['original',original.id]);
+    await applyMigrations(client,chain,'forward');
+    assert.deepEqual((await recorded()).map(row=>row.commit_sha),['original','forward']);
+  } finally {
+    await client.query('DELETE FROM mtl_operations.migration WHERE id=ANY($1)',[[original.id,replacement.id]]);
+  }
+});
 test('migration history enforces ordered prefix, exact checksums and no omitted history',async()=>{
   for(const m of manifest.migrations) await client.query('INSERT INTO mtl_operations.migration(id,checksum,commit_sha) VALUES($1,$2,$3)',[m.id,migrationChecksum(m),'baseline']);
   assert.deepEqual(await migrationState(client,manifest),[]);

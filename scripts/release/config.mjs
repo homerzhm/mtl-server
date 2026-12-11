@@ -53,6 +53,14 @@ export async function loadManifest(manifestPath=join(root,'release/manifest.json
     if (item.mode === 'maintenance' && (!item.procedure || item.idempotent !== true)) throw new Error('Maintenance requires an idempotent reviewed procedure');
     if (item.mode === 'maintenance' && !item.file.endsWith('.mjs')) throw new Error('Maintenance migrations must be ES modules');
     if (item.mode === 'transaction' && !item.file.endsWith('.sql')) throw new Error('Transactional migrations must be SQL');
+    if (item.supersedes !== undefined) {
+      const previous = m.migrations[ids.size - 1];
+      if (!previous || previous.id !== item.supersedes || previous.supersedes !== undefined ||
+          previous.mode !== 'transaction' || previous.baselineOnly ||
+          item.mode !== 'transaction' || item.baselineOnly) {
+        throw new Error('A migration can only supersede the preceding non-baseline transaction');
+      }
+    }
     ids.add(item.id); files.add(item.file); item.checksum = await hashFile(item.file);
     if (item.procedure) item.procedureChecksum = await hashFile(item.procedure);
     if (!item.baselineOnly && !item.verify) throw new Error('New migrations require a verification SQL file');

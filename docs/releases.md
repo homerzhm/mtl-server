@@ -163,6 +163,13 @@ explicit schema deployment, restoration, and interrupted-state recovery. It must
 leave the connection outside a transaction on return or error. It must not import
 cloud trigger modules. Add integration tests for every new maintenance procedure.
 
+When the preceding non-baseline transactional migration cannot apply on every
+target, append a reviewed transactional migration with `supersedes` set to that
+migration's ID. Keep the original files and checksum. On targets where both are
+pending, the runner applies and verifies the replacement and records both
+checksums atomically under the replacement's release commit. Targets where the
+original already ran apply the replacement as an ordinary follow-up.
+
 There is intentionally no generic generated-schema SQL executor. Do not apply a
 hardened-database diff wholesale or use `--force`. Automatic schema deployment is
 only possible inside that release's reviewed maintenance module. A standalone

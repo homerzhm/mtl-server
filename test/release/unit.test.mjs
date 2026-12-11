@@ -93,6 +93,7 @@ test('manifest rejects duplicate IDs, unordered history, unsupported checks and 
     const variants=[{...base,version:2},{...base,components:['unknown']},{...base,checks:[]},
       {...base,migrations:[base.migrations[0],base.migrations[0]]},
       {...base,migrations:[base.migrations[1],base.migrations[0]]},
+      {...base,migrations:[...base.migrations.slice(0,-1),{...base.migrations.at(-1),supersedes:base.migrations[0].id}]},
       {...base,migrations:[{...base.migrations[0],destructive:true}]},
       {...base,components:['schema'],schemaMaintenance:null}];
     for(const m of variants) {const path=join(directory,'manifest.json');await writeFile(path,JSON.stringify(m));await assert.rejects(loadManifest(path));}

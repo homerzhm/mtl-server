@@ -1,10 +1,8 @@
 {
   "version": 1,
   "components": [
-    "schema",
     "functions"
   ],
-  "schemaMaintenance": "022-roast-schedule-date-schema",
   "migrations": [
     {
       "id": "001-order-integrity",
@@ -160,6 +158,13 @@
       "file": "migrations/fixed-six-roast-blocks.sql",
       "mode": "transaction",
       "verify": "migrations/verify-fixed-six-roast-blocks.sql"
+    },
+    {
+      "id": "025-preserve-booked-roast-blocks",
+      "file": "migrations/preserve-booked-roast-blocks.sql",
+      "mode": "transaction",
+      "supersedes": "024-fixed-six-roast-blocks",
+      "verify": "migrations/verify-preserved-roast-blocks.sql"
     }
   ],
   "checks": [
